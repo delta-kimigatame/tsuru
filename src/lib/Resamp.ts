@@ -221,8 +221,13 @@ export class Resamp extends ResampBase {
       const tempo: number = parseFloat(request.tempo.replace("!", ""));
       const utauPeriod = (60 / tempo / 480) * 5 * 1000;
       applyPitchF0.forEach((f0, i) => {
+        /** w=100で±2tone(±200cent)振れる */
         applyPitchF0[i] =
-          f0 * (1 + Math.sin(i * 3 * utauPeriod) * (flags["w"] / 100));
+          f0 *
+          2 **
+            ((2 * (Math.sin((i * 3 * utauPeriod) / 2) * flags["w"])) /
+              100 /
+              12);
       });
     }
     const synthedData = this.world.Synthesis(

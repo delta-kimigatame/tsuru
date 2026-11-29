@@ -493,8 +493,27 @@ describe("FaveResamp", () => {
       );
       expect(new Set(plain).size).toBe(1);
       expect(new Set(growl).size).toBeGreaterThan(1);
-      // 揺れの幅は元周波数の±50%以内
-      expect(growl.every((v) => v >= 220 - 1e-9 && v <= 660 + 1e-9)).toBe(true);
+      // w=50で揺れの幅は±100cent以内
+      const maxCents = Math.max(
+        ...growl.map((v) => Math.abs(1200 * Math.log2(v / 440))),
+      );
+      expect(maxCents).toBeLessThanOrEqual(100 + 1e-9);
+      expect(maxCents).toBeGreaterThan(0);
+    });
+
+    it("wフラグ100の振れ幅は±200cent以内である", () => {
+      const growl = fave.CalcTargetPitch(
+        "A4",
+        0,
+        100,
+        zeroPitch,
+        f0Steps,
+        targetFrames,
+      );
+      const maxCents = Math.max(
+        ...growl.map((v) => Math.abs(1200 * Math.log2(v / 440))),
+      );
+      expect(maxCents).toBeLessThanOrEqual(200 + 1e-9);
     });
   });
 

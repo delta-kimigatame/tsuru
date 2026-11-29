@@ -514,7 +514,9 @@ export class Fave extends ResampBase {
           (i < decodedPitch.length ? decodedPitch[i] / 100 : 0),
       );
       if (wFlag > 0) {
-        outputF0[i] *= 1 + Math.sin(i * 3 * f0StepMs) * (wFlag / 100);
+        /** wFlag=100で±2tone(±200cent)振れる */
+        outputF0[i] *=
+          2 ** ((2 * (Math.sin((i * 3 * f0StepMs) / 2) * wFlag)) / 100 / 12);
       }
     }
     return outputF0;
