@@ -83,6 +83,7 @@ export const translationPt = {
       "Os Workers utilizados neste site não coletam dados relacionados à privacidade.",
     history: "Atualizações",
     changelog: [
+      "2026/12/05\r\n[Correção] Corrigido um problema em que todas as funções de conversão automática de letras sobrescreviam o envelope do UST quando ativadas.\r\n[Correção] Revisão geral das funções de conversão automática de letras relacionadas ao CVVC.",
       "2026/11/29\r\n[Correção] Corrigido um problema em que o flag w não funcionava como esperado.",
       "2026/11/25\r\n[Adição] Adicionado o Fave como mecanismo de síntese.\r\n[Adição] Adicionada a função de alternar o mecanismo no menu do rodapé.",
       "2026/10/26\r\n[Correção] Corrigido um problema em que todo o aplicativo travava quando um UST continha parâmetros inválidos.",
