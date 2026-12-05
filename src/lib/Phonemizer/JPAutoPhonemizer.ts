@@ -8,8 +8,8 @@ import { BasePhonemizer } from "../BasePhonemizer";
 import { Note } from "../Note";
 import { BaseVoiceBank } from "../VoiceBanks/BaseVoiceBank";
 
-const reg = /^([^ぁ-んァ-ヶ]*)([ぁ-んァ-ヶ]+)([^ ]*)$/;
-const VCVCheck = /[-aiuron] ([ぁ-んァ-ヶ]+)/;
+const reg = /^([^ぁ-んァ-ヶ・]*)(・?[ぁ-んァ-ヶ]+)([^ ]*)$/;
+const VCVCheck = /[-aiueon] ([ぁ-んァ-ヶ・]+)/;
 const vowelA =
   /[あかさたなはまやらわがざだばぱぁゃゎアカサタナハマヤラワガザダバパァャヮ]$/;
 const vowelI =
@@ -35,6 +35,44 @@ interface ConsonantParam {
   /**クロスフェード要否 */
   crossfade: boolean;
 }
+
+/**
+ * 後続ノートが単独音形式の場合に挿入するVC(前置母音-子音)の計画。
+ * 挿入可否の判定結果と、autofit後の各パラメータをまとめて保持する。
+ * getNotesCount, getLastLength, autoFitParam, getRequestParamのすべてがこの計画を共通の判定元とする。
+ */
+interface VCPlan {
+  /**
+   * insert: 通常ノートの末尾にVCを挿入する。
+   * split: 休符を先頭の無音部とVCに分割する。
+   * replace: 休符全体をVCに置き換える。
+   */
+  mode: "insert" | "split" | "replace";
+  /** VCの原音設定 */
+  record: OtoRecord;
+  /** 後続ノートの子音 */
+  consonant: ConsonantParam;
+  /** VCのノート部分の長さ(子音部分の長さ)(ms) */
+  length: number;
+  /** autofit後のVCの先行発声(ms) */
+  preutter: number;
+  /** autofit後のVCのオーバーラップ(ms) */
+  overlap: number;
+  /** autofit後のVCのstp(ms) */
+  stp: number;
+  /** splitの場合の、先頭の無音部の長さ(ms)。それ以外は0 */
+  silentLength: number;
+  /** 休符の場合の、ノート長からVCのノート部分を除いた長さ(ms)。通常ノートでは0 */
+  gap: number;
+}
+
+/**
+ * resamplerが出力する長さを求める。Note.targetLengthと同じ丸め規則。
+ * @param ms 出力する長さ(stpを含む)(ms)
+ */
+const roundTargetMs = (ms: number): number =>
+  Math.max((Math.round(ms / 50) + 1) * 50, 0);
+
 const consonantParams: ConsonantParam[] = [
   {
     consonant: "k",
@@ -271,13 +309,19 @@ const consonantParams: ConsonantParam[] = [
 
 export class JPAutoPhonemizer extends BasePhonemizer {
   name = "phonemizer.JPAutoPhonemizer";
+  /**
+   * 直近に使用された音源。
+   * autoFitParamやgetLastLengthは引数に音源を取らないが、VCの有無の判定には音源のotoが必要となるため保持する。
+   * 判定結果自体はキャッシュせず、毎回ノート列とこの音源から計算する。
+   */
+  private vb: BaseVoiceBank | undefined = undefined;
+
   protected getOtoRecord(
     vb,
     prevPhoneme,
     lyric,
     notenum,
     voiceColor,
-    vcMode: boolean = false
   ): OtoRecord | null {
     /** lyricが空文字列の場合nullを返す */
     if (lyric === "") {
@@ -289,9 +333,9 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     }
     /** 入力されている歌詞からCV部分を抽出する。CV部分はmatch[2]に格納されるはず */
     const match = reg.exec(lyric);
-    if (!match && !vcMode) return vb.getOtoRecord(lyric, notenum, voiceColor);
-    const cvPart = vcMode ? lyric : match[2];
-    const suffixPart = vcMode ? "" : match[3];
+    if (!match) return vb.getOtoRecord(lyric, notenum, voiceColor);
+    const cvPart = match[2];
+    const suffixPart = match[3];
     /** prefix.map無効フラグはmatch[2]に含まれてないため、別途含まれているか確認しておく*/
     const noPrefixMap: boolean = lyric.includes("?");
 
@@ -299,7 +343,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const withSuffixVCVRecord = vb.getOtoRecord(
       (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart + suffixPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (withSuffixVCVRecord) return withSuffixVCVRecord;
 
@@ -307,7 +351,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const VCVRecord = vb.getOtoRecord(
       (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (VCVRecord) return VCVRecord;
 
@@ -316,13 +360,13 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       const withSuffixAutoConnectCVRecord = vb.getOtoRecord(
         (noPrefixMap ? "?" : "") + "* " + cvPart + suffixPart,
         notenum,
-        voiceColor
+        voiceColor,
       );
       if (withSuffixAutoConnectCVRecord) return withSuffixAutoConnectCVRecord;
       const autoConnectCVRecord = vb.getOtoRecord(
         (noPrefixMap ? "?" : "") + "* " + cvPart,
         notenum,
-        voiceColor
+        voiceColor,
       );
       if (autoConnectCVRecord) return autoConnectCVRecord;
     }
@@ -331,7 +375,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const withSuffixCVRecord = vb.getOtoRecord(
       (noPrefixMap ? "?" : "") + cvPart + suffixPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (withSuffixCVRecord) return withSuffixCVRecord;
 
@@ -339,7 +383,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const CVRecord = vb.getOtoRecord(
       (noPrefixMap ? "?" : "") + cvPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
 
     if (CVRecord) return CVRecord;
@@ -348,7 +392,39 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     return vb.getOtoRecord(lyric, notenum, voiceColor);
   }
 
+  /**
+   * VC(前置母音-子音)のotoレコードを検索する。
+   * エイリアスは`{前置母音} {子音}`とする。suffix付きを優先しsuffix無しにはフォールバックするが、
+   * 子音のフォールバックや母音結合・単独音へのフォールバックは行わない。
+   * @param src notenum, voiceColor, suffix, prefix.map無効フラグの参照元ノート。休符の場合は後置ノートを渡す。
+   */
+  protected findVCRecord(
+    vb: BaseVoiceBank,
+    prevPhoneme: string,
+    consonant: string,
+    src: Note,
+  ): OtoRecord | null {
+    const notenum = src.notenum;
+    const voiceColor = src.voiceColor ? src.voiceColor : "";
+    const lyric = src.lyric ? src.lyric : "";
+    const match = reg.exec(lyric);
+    const suffixPart = match ? match[3] : "";
+    const noPrefixMap: boolean = lyric.includes("?");
+    const alias = (noPrefixMap ? "?" : "") + prevPhoneme + " " + consonant;
+    if (suffixPart !== "") {
+      const withSuffixRecord = vb.getOtoRecord(
+        alias + suffixPart,
+        notenum,
+        voiceColor,
+      );
+      if (withSuffixRecord) return withSuffixRecord;
+    }
+    const record = vb.getOtoRecord(alias, notenum, voiceColor);
+    return record ? record : null;
+  }
+
   protected _applyOto(note: Note, vb: BaseVoiceBank): void {
+    this.vb = vb;
     if (note.lyric === undefined) {
       throw new Error("lyric is not initial.");
     } else if (note.notenum === undefined) {
@@ -363,7 +439,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       prevPhoneme,
       note.lyric,
       note.notenum,
-      note.voiceColor ? note.voiceColor : ""
+      note.voiceColor ? note.voiceColor : "",
     );
     if (record === null) {
       note.oto = undefined;
@@ -387,14 +463,14 @@ export class JPAutoPhonemizer extends BasePhonemizer {
         note.preutter !== undefined
           ? note.preutter * rate
           : note.otoPreutter !== undefined
-          ? note.otoPreutter * rate
-          : undefined;
+            ? note.otoPreutter * rate
+            : undefined;
       note.atOverlap =
         note.overlap !== undefined
           ? note.overlap * rate
           : note.otoOverlap !== undefined
-          ? note.otoOverlap * rate
-          : undefined;
+            ? note.otoOverlap * rate
+            : undefined;
       note.atStp = note.stp !== undefined ? note.stp : 0;
       return;
     }
@@ -405,14 +481,35 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     } else if (note.prev.lyric === undefined) {
       throw new Error("prev lyric is not initial.");
     }
-    const prevMsLength =
-      note.prev.phonemizer.getLastLength(note.prev) *
-      (note.prev.lyric === "R" ? 1 : 0.5);
+    /**
+     * 前のノートにVCが挿入されている場合、前側の長さはVCのノート部分(子音部分)の長さとし、係数は1.0とする。
+     * それ以外は、前のノートの長さに休符なら1.0、それ以外なら0.5を掛ける(本家UTAU準拠)。
+     */
+    const prevPlan = this.planVC(note.prev);
+    const prevMsLength = prevPlan
+      ? prevPlan.length
+      : note.prev.phonemizer.getLastLength(note.prev) *
+        (note.prev.lyric === "R" ? 1 : 0.5);
     const realPreutter =
       (note.preutter !== undefined ? note.preutter : note.otoPreutter) * rate;
     const realOverlap =
       (note.overlap !== undefined ? note.overlap : note.otoOverlap) * rate;
     const realStp = note.stp !== undefined ? note.stp : 0;
+    /**
+     * 前のVCが次ノートとクロスフェードする(後方ノートの先行発声とオーバーラップがVCの子音部分の長さと一致する)場合、
+     * 先行発声とオーバーラップはVCの子音部分の長さとする。VCの長さは原音設定値のみから決まるためUSTのPreUtteranceは参照しない。
+     */
+    if (prevPlan && prevPlan.consonant.crossfade) {
+      const otoPreutter = note.otoPreutter * rate;
+      note.atPreutter = prevPlan.length;
+      note.atOverlap = prevPlan.length;
+      note.atStp =
+        realStp +
+        (Number.isFinite(otoPreutter)
+          ? Math.max(otoPreutter - prevPlan.length, 0)
+          : 0);
+      return;
+    }
     if (Number.isNaN(realPreutter) || Number.isNaN(realOverlap)) {
     } else if (prevMsLength < realPreutter - realOverlap) {
       note.atPreutter =
@@ -425,21 +522,9 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       note.atOverlap = realOverlap;
       note.atStp = realStp;
     }
-
-    /**自動クロスフェード */
-    if (note.prev.lyric !== "R" && note.atOverlap >= 20) {
-      if (note.prev.envelope === undefined)
-        note.prev.setEnvelope(defaultNote.envelope);
-      if (note.envelope === undefined) note.setEnvelope(defaultNote.envelope);
-      note.prev.envelope.point[2] = note.atOverlap;
-      note.prev.envelope.value[2] = 100;
-      note.prev.envelope.point[3] = 0;
-      note.prev.envelope.value[3] = 0;
-      note.envelope.point[1] = note.atOverlap;
-      note.envelope.value[1] = 100;
-      note.envelope.point[0] = 0;
-      note.envelope.value[0] = 0;
-    }
+    /**
+     * エンベロープによるクロスフェードはノートの値を変更せず、getRequestParamでレンダリング時にだけ反映する。
+     */
   }
 
   protected _getLastPhoneme(note: Note | undefined, vb: BaseVoiceBank): string {
@@ -454,27 +539,41 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     else if (vowelN.test(match[2])) return "n";
     else return "-";
   }
+  /**
+   * 後続ノートの自動調節に使う、ノートの最後の要素の長さを返す。
+   * VCが挿入される場合はVCのノート部分の長さ、それ以外はノート長を返す。
+   */
   protected _getLastLength(note: Note): number {
-    return note.msLength;
+    const plan = this.planVC(note);
+    return plan ? plan.length : note.msLength;
   }
 
   /**
    * 次の子音を取得する
    * @param note 対象のノート
+   * @param resolvedOto 対象のノートのエイリアスを再解決した結果。
+   * 指定するとnote.otoではなくこれを参照する(nullはエイリアスが見つからなかったことを表す)。
    * @returns
    */
-  getNextConsonant(note: Note): ConsonantParam | null {
+  getNextConsonant(
+    note: Note,
+    resolvedOto?: OtoRecord | null,
+  ): ConsonantParam | null {
     if (!note) return null;
+    const lyric = note.lyric ? note.lyric : "";
+    /** !が含まれる場合は変換しない指定なので、直前へのVC挿入も行わない */
+    if (lyric.includes("!")) return null;
     /** 入力値がVCVの場合はnullを返す */
-    const isVcv = VCVCheck.exec(note.lyric);
+    const isVcv = VCVCheck.exec(lyric);
     if (isVcv) return null;
-    /** 変換値がVCVの場合もnullを返す。ただしnote.otoが存在しない場合無視する */
-    if (note.oto) {
-      const isVcvConverted = VCVCheck.exec(note.oto.alias);
+    /** 変換値がVCVの場合もnullを返す。ただしotoが存在しない場合無視する */
+    const oto = resolvedOto !== undefined ? resolvedOto : note.oto;
+    if (oto) {
+      const isVcvConverted = VCVCheck.exec(oto.alias);
       if (isVcvConverted) return null;
     }
     /** CV要素が見つからなければnullを返す */
-    const match = reg.exec(note.lyric);
+    const match = reg.exec(lyric);
     if (!match) return null;
     const cv = match[2];
     /** CV要素に対応するConsonantParamを探す */
@@ -485,148 +584,214 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     }
     return null;
   }
-  protected _getNotesCount(vb: BaseVoiceBank, note: Note): number {
-    /**
-     * 次のノートの子音を確認し、nullが返ってきた場合はparamsは1つ。
-     * 非nullが返ってきた場合、[lastPhoneme nextConsonant]がotoに存在するかチェックし、存在すればparamsを2つに分割する。
-     * otoが存在しなければparamsは1つ。
-     */
-    const nextConsonant = this.getNextConsonant(note.next);
-    const vcOtoRecord = this.getOtoRecord(
+
+  /**
+   * ノート末尾に挿入するVCの計画を返す。VCを挿入しない場合はnullを返す。
+   * 結果はキャッシュせず、ノート列と音源から毎回計算する。
+   *
+   * 通常ノート:
+   *  - VCのノート部分の長さVがノート長以下であること。
+   *  - VCの発声開始位置(offsetから数えた原音wav上の位置)が、ノートの固定範囲以後であること。
+   *    発声開始位置 = atStp + atPreutter + ノート長 - V - VCの先行発声
+   * 休符:
+   *  - 先頭の無音部を残せる場合はsplit、残せない場合はreplace(休符全体をVCに置き換える)。
+   *
+   * @param note VCを挿入するノート
+   * @param vb UTAU音源。省略時は直近に使用された音源
+   */
+  planVC(
+    note: Note | undefined,
+    vb: BaseVoiceBank | undefined = this.vb,
+  ): VCPlan | null {
+    if (!vb || !note || !note.next) return null;
+    const next = note.next;
+    if (note.lyric === undefined || next.lyric === undefined) return null;
+    const prevPhoneme = this.getLastPhoneme(note, vb);
+    /** 後続ノートのエイリアスは毎回解決し直す。note.next.otoは古い場合や未解決の場合があるため参照しない */
+    const nextOto: OtoRecord | null =
+      this.getOtoRecord(
+        vb,
+        prevPhoneme,
+        next.lyric,
+        next.notenum,
+        next.voiceColor ? next.voiceColor : "",
+      ) || null;
+    const consonant = this.getNextConsonant(next, nextOto);
+    if (!consonant) return null;
+    const isRest = note.lyric === "R";
+    /** 休符の場合のみ、後置ノートの値(notenum,voiceColor,suffix,?)でVCを検索する */
+    const record = this.findVCRecord(
       vb,
-      this.getLastPhoneme(note, vb),
-      nextConsonant ? nextConsonant.consonant : "",
-      note.notenum,
-      note.voiceColor ? note.voiceColor : "",
-      true
+      prevPhoneme,
+      consonant.consonant,
+      isRest ? next : note,
     );
-    if (vcOtoRecord !== null) {
-      return 2;
-    } else {
-      return 1;
+    if (!record) return null;
+
+    const msLength = note.msLength;
+    const vcLength = this.getVCTargetLength(note, record, consonant, nextOto);
+
+    if (!isRest) {
+      if (vcLength > msLength) return null;
+      const fit = this.vcAutoFitParam(note, record, vcLength);
+      const atPreutter = note.atPreutter ? note.atPreutter : 0;
+      const atStp = note.atStp ? note.atStp : 0;
+      const fixedRange =
+        (note.oto && Number.isFinite(note.oto.velocity)
+          ? note.oto.velocity
+          : 0) * note.velocityRate;
+      const vcStart = atStp + atPreutter + msLength - vcLength - fit.preutter;
+      if (vcStart < fixedRange) return null;
+      return {
+        mode: "insert",
+        record,
+        consonant,
+        length: vcLength,
+        preutter: fit.preutter,
+        overlap: fit.overlap,
+        stp: fit.stp,
+        silentLength: 0,
+        gap: 0,
+      };
     }
+
+    /** 休符の場合。VCのノート部分が休符より長い場合は休符の長さに縮める */
+    const length = Math.min(vcLength, msLength);
+    const gap = msLength - length;
+    const needed = record.pre - record.overlap;
+    if (gap > needed) {
+      return {
+        mode: "split",
+        record,
+        consonant,
+        length,
+        preutter: record.pre,
+        overlap: record.overlap,
+        stp: 0,
+        silentLength: gap - needed,
+        gap,
+      };
+    }
+    /**
+     * 無音部を残せない場合は休符全体をVCに置き換え、通常ノートと同様に前のノートの長さを勘案してautofitする。
+     * 前のノートが無い場合は前側に使える長さは休符内の長さのみ。
+     */
+    const space = gap + (note.prev ? this.getPrevSpace(note.prev) : 0);
+    const fit = this.vcAutoFitParam(note, record, length, space);
+    return {
+      mode: "replace",
+      record,
+      consonant,
+      length,
+      preutter: fit.preutter,
+      overlap: fit.overlap,
+      stp: fit.stp,
+      silentLength: 0,
+      gap,
+    };
+  }
+
+  /**
+   * ノートを後続のautofitに使うときの、前側に使える長さ(係数適用後)を返す。
+   * VCが挿入されている場合はVCのノート部分の長さ(係数は1.0)、それ以外はノート長×(休符なら1.0、それ以外は0.5)。
+   */
+  private getPrevSpace(prev: Note): number {
+    const plan = this.planVC(prev);
+    if (plan) return plan.length;
+    return prev.phonemizer.getLastLength(prev) * (prev.lyric === "R" ? 1 : 0.5);
+  }
+
+  protected _getNotesCount(vb: BaseVoiceBank, note: Note): number {
+    this.vb = vb;
+    /**
+     * VCを挿入する場合はparamsも2つに分割する。ただし休符全体をVCに置き換える場合はparamsは1つ。
+     * 挿入可否の判定はgetRequestParamと同じplanVCを使う。
+     */
+    const plan = this.planVC(note, vb);
+    return plan && plan.mode !== "replace" ? 2 : 1;
   }
 
   protected _getRequestParamm(
     vb: BaseVoiceBank,
     note: Note,
     flags: string,
-    defaultValue: defaultParam
+    defaultValue: defaultParam,
   ): { resamp: ResampRequest | undefined; append: AppendRequestBase }[] {
+    this.vb = vb;
     if (note.oto === undefined) {
       note.applyOto(vb);
     } else {
       note.autoFitParam();
     }
-    /**
-     * 次のノートの子音を確認し、nullが返ってきた場合はparamsは1つ。
-     * 非nullが返ってきた場合、[lastPhoneme nextConsonant]がotoに存在するかチェックし、存在すればparamsを2つに分割する。
-     * otoが存在しなければparamsは1つ。
-     */
-    const nextConsonant = this.getNextConsonant(note.next);
-    const vcOtoRecord = this.getOtoRecord(
-      vb,
-      this.getLastPhoneme(note, vb),
-      nextConsonant ? nextConsonant.consonant : "",
-      note.notenum,
-      note.voiceColor ? note.voiceColor : "",
-      true
-    );
-    const params = [{ resamp: undefined, append: undefined }];
-    let cvOutputMs = note.outputMs;
-    let cvEnvelope = note.envelope ? note.envelope : defaultValue.envelope;
-    const cvPitch = note.getRenderPitch();
-    /** vcOtoRecordが非nullかつ、追加するVCの長さがノート全体の長さから固定範囲を除いたものより小さいならばparamsを追加し先に2つ目のparamsを設定する */
-    if (vcOtoRecord !== null) {
-      const vcTargetNoteLength = this.getVCTargetLength(
-        note,
-        vcOtoRecord,
-        nextConsonant
-      );
-      const vcParams = this.vcAutoFitParam(
-        note,
-        vcOtoRecord,
-        vcTargetNoteLength
-      );
-      if (vcTargetNoteLength <= note.targetLength - (note.oto?.velocity ?? 0)) {
-        params.push({ resamp: undefined, append: undefined });
-        const baseNotePitchOffset =
-          (note.atPreutter ? note.atPreutter : 0) +
-          (note.atStp ? note.atStp : 0);
-        const dividerOffset = note.msLength - vcTargetNoteLength;
-        const dividerParamOffset = vcParams.preutter + vcParams.stp;
-        /**
-         * cvPitchの前半部分を削除してvcPitchを得る
-         * ノートの開始位置を0とすると、cvPitchは-baseNotePitchOffset(ms)から始まっている。
-         * vcの0位置はノートの開始位置+dividerOffset(ms)であり、そこからdividerParamOffset(ms)分だけ前にずらした位置がvcPitchの0位置となる。
-         * よって、vcPitchの0位置はcvPitchの-baseNotePitchOffset + dividerOffset - dividerParamOffset(ms)となる。
-         * したがって、vcPitchの0位置までのcvPitch部分を削除すればよい。
-         * cvPitchはnote.pitchSpan(s)で等間隔にサンプリングされているため、msをindexに変換するにはnote.pitchSpanで割る。
-         */
-        const vcPitchStartIndex = Math.floor(
-          (-baseNotePitchOffset + dividerOffset - dividerParamOffset) /
-            1000 /
-            note.pitchSpan
-        );
-        const vcPitch = cvPitch.slice(vcPitchStartIndex);
-        params[1]["resamp"] = {
-          inputWav:
-            vcOtoRecord.dirpath !== ""
-              ? vcOtoRecord.dirpath + "/" + vcOtoRecord.filename
-              : vcOtoRecord.filename,
-          targetTone: noteNumToTone(note.notenum),
-          velocity: 100 /** VCのベロシティは固定値 */,
-          flags:
-            note.flags !== null && note.flags !== undefined && note.flags !== ""
-              ? note.flags
-              : flags,
-          offsetMs: Math.max(0, vcOtoRecord.offset),
-          targetMs:
-            Math.ceil((vcTargetNoteLength + vcParams.preutter) / 50) * 50,
-          fixedMs: vcOtoRecord.velocity,
-          cutoffMs: vcOtoRecord.blank,
-          intensity:
-            note.intensity !== undefined &&
-            note.intensity !== null &&
-            !Number.isNaN(note.intensity)
-              ? note.intensity
-              : defaultValue.intensity,
-          modulation:
-            note.modulation !== undefined &&
-            note.modulation !== null &&
-            !Number.isNaN(note.modulation)
-              ? note.modulation
-              : defaultValue.modulation,
-          tempo: `!${note.tempo.toFixed(2)}`,
-          pitches: encodePitch(vcPitch),
-        } as ResampRequest;
-        params[1]["append"] = {
-          stp: vcParams.stp,
-          length: vcTargetNoteLength + vcParams.preutter,
-          envelope: {
-            point: [
-              0,
-              vcParams.overlap,
-              nextConsonant.crossfade ? vcTargetNoteLength : 10,
-              0,
-            ],
-            value: [0, 100, 100, 0],
+    /** 後続ノートのatPreutterなどは自ノートのVC挿入結果に依存するため、あらかじめ最新の値に更新しておく */
+    if (note.next !== undefined) {
+      note.next.autoFitParam();
+    }
+    const plan = this.planVC(note, vb);
+    /** 休符全体をVCに置き換える場合、リクエストはVCのみとなる */
+    if (plan && plan.mode === "replace") {
+      return [this.getVCRequest(note, plan, flags, defaultValue)];
+    }
+    /** 休符を分割する場合、リクエストは先頭の無音部とVCの2つとなる */
+    if (plan && plan.mode === "split") {
+      return [
+        {
+          resamp: undefined,
+          append: {
+            stp: 0,
+            length: plan.silentLength,
+            envelope: { point: [0, 0], value: [] },
+            overlap: 0,
           },
-          overlap: vcParams.overlap,
-        } as AppendRequestBase;
-        cvOutputMs =
-          cvOutputMs -
-          vcTargetNoteLength -
-          vcParams.preutter +
-          vcParams.overlap;
-        if (nextConsonant.crossfade) {
-          cvEnvelope.point[1] = vcTargetNoteLength;
-        }
-        cvEnvelope.point[2] = vcParams.overlap;
-        cvEnvelope.point[3] = 0;
-        cvEnvelope.value[2] = 100;
-        cvEnvelope.value[3] = 0;
-      }
+        },
+        this.getVCRequest(note, plan, flags, defaultValue),
+      ];
+    }
+    const atPreutter = note.atPreutter ? note.atPreutter : 0;
+    const atStp = note.atStp ? note.atStp : 0;
+    const prevPlan =
+      note.prev !== undefined ? this.planVC(note.prev, vb) : null;
+    /** 次のノートが休符で、休符全体がVCに置き換えられる場合、そのVCの先行発声とオーバーラップが後方ノートの値として振る舞う */
+    const replacedNext = this.getReplacedNextTerms(note, vb);
+    const params: {
+      resamp: ResampRequest | undefined;
+      append: AppendRequestBase;
+    }[] = [{ resamp: undefined, append: undefined }];
+    const cvPitch = note.getRenderPitch();
+    /**
+     * Note.outputMsは後方ノートのatPreutterとatOverlapを前提とした長さを返す。
+     * VCを挿入する場合や、次の休符がVCに置き換えられる場合はその前提と一致しないため、ここで求め直す。
+     */
+    let cvOutputMs = note.outputMs;
+    let cvTargetMs = note.targetLength;
+    if (plan) {
+      cvOutputMs = Math.max(
+        atPreutter + note.msLength - plan.length - plan.preutter + plan.overlap,
+        0,
+      );
+    } else if (replacedNext) {
+      cvOutputMs = Math.max(
+        atPreutter +
+          note.msLength -
+          replacedNext.preutter +
+          replacedNext.overlap,
+        0,
+      );
+    }
+    if (plan || replacedNext) {
+      cvTargetMs = roundTargetMs(cvOutputMs + atStp);
+    }
+    /** ノートの値を書き換えず、レンダリング用のエンベロープを作る */
+    const cvEnvelope = this.getCvEnvelope(
+      note,
+      defaultValue,
+      plan,
+      prevPlan,
+      replacedNext,
+    );
+    /** VCを挿入する場合は2つ目のparamsを追加する */
+    if (plan) {
+      params.push(this.getVCRequest(note, plan, flags, defaultValue, cvPitch));
     }
     /**
      * 1つ目のparamsの設定
@@ -649,7 +814,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
             ? note.flags
             : flags,
         offsetMs: Math.max(0, note.oto.offset),
-        targetMs: note.targetLength,
+        targetMs: cvTargetMs,
         fixedMs: note.oto.velocity,
         cutoffMs: note.oto.blank,
         intensity:
@@ -698,41 +863,263 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     return params;
   }
 
+  /**
+   * 次のノートが休符で、その休符全体がVCに置き換えられる場合に、そのVCが後方ノートとして振る舞う先行発声とオーバーラップを返す。
+   * 休符の先頭から数えて、VCの先行発声の先頭はノート長のうち休符側の長さ(gap)分だけ後ろにあるため、gapを差し引く。
+   */
+  private getReplacedNextTerms(
+    note: Note,
+    vb: BaseVoiceBank,
+  ): { preutter: number; overlap: number } | null {
+    if (!note.next || note.next.lyric !== "R") return null;
+    const nextPlan = this.planVC(note.next, vb);
+    if (!nextPlan || nextPlan.mode !== "replace") return null;
+    return {
+      preutter: nextPlan.preutter - nextPlan.gap,
+      overlap: nextPlan.overlap,
+    };
+  }
+
+  /**
+   * レンダリング用のエンベロープを返す。ノートのエンベロープやdefaultValue.envelopeは変更しない。
+   * - 頭のフェードイン(p1,p2): 前のノートのVCとクロスフェードする場合はVCの子音部分の長さ、VCを伴わない場合は前のノートが休符でなく、
+   *   かつオーバーラップが20ms以上の場合にオーバーラップの長さ。
+   * - 末尾のフェードアウト(p3,p4): 自ノートがVCを伴う場合はVCのオーバーラップ、次の休符がVCに置き換えられる場合はそのVCのオーバーラップ、
+   *   VCを伴わない場合は次のノートが休符でなく、かつオーバーラップが20ms以上の場合にそのオーバーラップの長さ。
+   */
+  private getCvEnvelope(
+    note: Note,
+    defaultValue: defaultParam,
+    plan: VCPlan | null,
+    prevPlan: VCPlan | null,
+    replacedNext: { preutter: number; overlap: number } | null,
+  ): { point: Array<number>; value: Array<number> } {
+    const base = note.envelope ? note.envelope : defaultValue.envelope;
+    const envelope = { point: [...base.point], value: [...base.value] };
+    while (envelope.point.length < 3) {
+      envelope.point.push(defaultNote.envelope.point[envelope.point.length]);
+    }
+    while (envelope.value.length < 4) {
+      envelope.value.push(defaultNote.envelope.value[envelope.value.length]);
+    }
+    const fadeIn = (ms: number) => {
+      envelope.point[0] = 0;
+      envelope.value[0] = 0;
+      envelope.point[1] = ms;
+      envelope.value[1] = 100;
+    };
+    const fadeOut = (ms: number) => {
+      envelope.point[2] = ms;
+      envelope.value[2] = 100;
+      envelope.point[3] = 0;
+      envelope.value[3] = 0;
+    };
+    if (prevPlan) {
+      if (prevPlan.consonant.crossfade) fadeIn(prevPlan.length);
+    } else if (
+      note.prev !== undefined &&
+      note.prev.lyric !== "R" &&
+      note.atOverlap >= 20
+    ) {
+      fadeIn(note.atOverlap);
+    }
+    if (plan) {
+      fadeOut(plan.overlap);
+    } else if (replacedNext) {
+      fadeOut(replacedNext.overlap);
+    } else if (
+      note.next !== undefined &&
+      note.next.lyric !== "R" &&
+      note.next.atOverlap >= 20
+    ) {
+      fadeOut(note.next.atOverlap);
+    }
+    return envelope;
+  }
+
+  /**
+   * VCのリクエストを作る。
+   * @param note VCを挿入するノート(休符の場合もある)
+   * @param plan VCの計画
+   * @param cvPitch 自ノートのピッチ列。省略した場合や休符の場合、VCのピッチは平坦とする
+   */
+  private getVCRequest(
+    note: Note,
+    plan: VCPlan,
+    flags: string,
+    defaultValue: defaultParam,
+    cvPitch?: Array<number>,
+  ): { resamp: ResampRequest; append: AppendRequestBase } {
+    const isRest = note.lyric === "R";
+    /** 休符の場合のみ、後置ノートの値を使う */
+    const src = isRest ? note.next : note;
+    const next = note.next;
+    /** 後方ノートとクロスフェードする場合、後方ノートの先行発声とオーバーラップはVCの子音部分の長さとなる(_autoFitParamを参照) */
+    const nextPreutter = plan.consonant.crossfade
+      ? plan.length
+      : next.atPreutter
+        ? next.atPreutter
+        : 0;
+    const nextOverlap = plan.consonant.crossfade
+      ? plan.length
+      : next.atOverlap
+        ? next.atOverlap
+        : 0;
+    const vcOutputMs = Math.max(
+      plan.length + plan.preutter - nextPreutter + nextOverlap,
+      0,
+    );
+    const vcTargetMs = roundTargetMs(vcOutputMs + plan.stp);
+
+    /**
+     * VCのピッチ列を求める。
+     * 時間軸には、ノートの開始を0とするノート時間と、resamplerの出力の先頭を0とするピッチ列の時間の2種類がある。
+     * cvPitchの0は、ノート時間で-(atPreutter+atStp)の位置にあたる。
+     * VCの出力の先頭は、ノート時間でノート長-V-VCの先行発声-VCのstpの位置にあるため、
+     * cvPitchのこの位置から後ろを切り出せばよい。
+     * cvPitchはnote.pitchSpan(s)で等間隔にサンプリングされているため、msをindexに変換するにはnote.pitchSpanで割る。
+     */
+    const pitchCount = Math.ceil(vcTargetMs / 1000 / note.pitchSpan) + 1;
+    let vcPitch: Array<number>;
+    if (isRest || cvPitch === undefined) {
+      vcPitch = new Array(pitchCount).fill(0);
+    } else {
+      const baseNotePitchOffset =
+        (note.atPreutter ? note.atPreutter : 0) + (note.atStp ? note.atStp : 0);
+      const vcPitchStartIndex = Math.floor(
+        (baseNotePitchOffset +
+          note.msLength -
+          plan.length -
+          plan.preutter -
+          plan.stp) /
+          1000 /
+          note.pitchSpan,
+      );
+      vcPitch =
+        vcPitchStartIndex >= 0
+          ? cvPitch.slice(vcPitchStartIndex)
+          : [
+              ...new Array(-vcPitchStartIndex).fill(
+                cvPitch.length > 0 ? cvPitch[0] : 0,
+              ),
+              ...cvPitch,
+            ];
+      while (vcPitch.length < pitchCount) {
+        vcPitch.push(vcPitch.length > 0 ? vcPitch[vcPitch.length - 1] : 0);
+      }
+    }
+
+    const record = plan.record;
+    const resamp = {
+      inputWav:
+        record.dirpath !== ""
+          ? record.dirpath + "/" + record.filename
+          : record.filename,
+      targetTone: noteNumToTone(src.notenum),
+      velocity: 100 /** VCのベロシティは固定値 */,
+      flags:
+        src.flags !== null && src.flags !== undefined && src.flags !== ""
+          ? src.flags
+          : flags,
+      offsetMs: Math.max(0, record.offset),
+      targetMs: vcTargetMs,
+      fixedMs: record.velocity,
+      cutoffMs: record.blank,
+      intensity:
+        src.intensity !== undefined &&
+        src.intensity !== null &&
+        !Number.isNaN(src.intensity)
+          ? src.intensity
+          : defaultValue.intensity,
+      modulation:
+        src.modulation !== undefined &&
+        src.modulation !== null &&
+        !Number.isNaN(src.modulation)
+          ? src.modulation
+          : defaultValue.modulation,
+      tempo: `!${note.tempo.toFixed(2)}`,
+      pitches: encodePitch(vcPitch),
+    } as ResampRequest;
+    /** クロスフェードしない場合、VCの末尾のフェードアウトは10msとする */
+    const fadeOutMs = Math.max(
+      Math.min(
+        plan.consonant.crossfade ? plan.length : 10,
+        vcOutputMs - plan.overlap,
+      ),
+      0,
+    );
+    const append = {
+      stp: plan.stp,
+      length: vcOutputMs,
+      envelope: {
+        point: [0, plan.overlap, fadeOutMs, 0],
+        value: [0, 100, 100, 0],
+      },
+      overlap: plan.overlap,
+    } as AppendRequestBase;
+    return { resamp, append };
+  }
+
+  /**
+   * VCのノート部分の長さ(子音部分の長さ)を返す。
+   * - stretch: VCの原音設定のblankが負の場合は、offsetからblankまでの長さからpreを引いた長さ。
+   *   blankが正の場合は正確な長さの取得にwavの解析が必要となるため、後方ノートの原音設定上の先行発声で代用する。
+   * - preutter: 後方ノートの原音設定上の先行発声。
+   * - value: consonantParamのlengthValue。
+   * 後方ノートの原音設定が負のoverlapを持つ場合は、先行発声からoverlapを減ずる。
+   * 後方ノートの先行発声は、後方ノートの子音速度による伸縮を反映する。
+   * 後方ノートの原音設定が見つからない場合は、consonantParamのlengthValueを返す。
+   * @param nextOto 後方ノートの原音設定。省略時はnote.next.otoを参照する。nullは原音設定が見つからないことを表す。
+   */
   getVCTargetLength(
     note: Note,
     vcOtoRecord: OtoRecord,
-    consonantParam: ConsonantParam
+    consonantParam: ConsonantParam,
+    nextOto?: OtoRecord | null,
   ): number {
+    const resolvedNextOto = nextOto !== undefined ? nextOto : note.next?.oto;
+    const nextPreutter = (): number | undefined => {
+      if (!resolvedNextOto) return undefined;
+      const base =
+        resolvedNextOto.overlap < 0
+          ? resolvedNextOto.pre - resolvedNextOto.overlap
+          : resolvedNextOto.pre;
+      return base * (note.next ? note.next.velocityRate : 1);
+    };
     if (consonantParam.type === "stretch") {
-      /** stretchの場合vcOtoRecordのpreからblankの間の長さを返す。 */
       /** blankが負の数の場合、blankの絶対値はoffsetからblankまでの長さmsを意味する。 */
       if (vcOtoRecord.blank < 0) {
         return vcOtoRecord.blank * -1 - vcOtoRecord.pre;
-      } else {
-        if (note.next && note.next.oto.overlap < 0) {
-          return note.next.oto.pre - note.next.oto.overlap;
-        }
-        /** blankが正の場合、blankはwavファイル末尾から左方向にブランクの位置をmsで表すが、wavの読込とかをここでするのは計算量的に好ましくないので、preutterの場合の設定を用いる */
-        return note.next ? note.next.oto.pre : consonantParam.lengthValue;
       }
+      /** blankが正の場合、blankはwavファイル末尾から左方向にブランクの位置をmsで表すが、wavの読込とかをここでするのは計算量的に好ましくないので、後方ノートの先行発声で代用する */
+      const length = nextPreutter();
+      return length !== undefined ? length : consonantParam.lengthValue;
     } else if (consonantParam.type === "preutter") {
-      /** preutterの場合、次のノートの原音設定上のpreutterを返す。nextがnullの場合はlengthValueを返す。更にnote.nextが存在し、note.next.oto.overlapが負の数の場合に限って、overlapを減ずる */
-      if (note.next && note.next.oto.overlap < 0) {
-        return note.next.oto.pre - note.next.oto.overlap;
-      }
-      return note.next ? note.next.oto.pre : consonantParam.lengthValue;
+      const length = nextPreutter();
+      return length !== undefined ? length : consonantParam.lengthValue;
     } else {
       /** その他の場合は、consonantParamのlengthValueを返す */
       return consonantParam.lengthValue;
     }
   }
 
+  /**
+   * VCの先行発声とオーバーラップとstpをautofitする。
+   * @param prevMsLength VCより前側に使える長さ。
+   * 省略時は、ノート長からVCのノート部分を除いた長さに、休符なら1.0、それ以外なら0.5を掛けた値を使う(本家UTAU準拠)。
+   */
   vcAutoFitParam(
     note: Note,
     vcOtoRecord: OtoRecord,
-    vcTargetNoteLength: number
+    vcTargetNoteLength: number,
+    prevMsLength?: number,
   ): { preutter: number; overlap: number; stp: number } {
-    const prevMsLength = note.msLength - vcTargetNoteLength;
+    const prevLength = Math.max(
+      prevMsLength !== undefined
+        ? prevMsLength
+        : (note.msLength - vcTargetNoteLength) * (note.lyric === "R" ? 1 : 0.5),
+      0,
+    );
     const realPreutter = vcOtoRecord.pre;
     const realOverlap = vcOtoRecord.overlap;
     const realStp = 0;
@@ -742,11 +1129,11 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       stp: 0,
     };
     if (Number.isNaN(realPreutter) || Number.isNaN(realOverlap)) {
-    } else if (prevMsLength < realPreutter - realOverlap) {
+    } else if (prevLength < realPreutter - realOverlap) {
       returnParams.preutter =
-        (realPreutter / (realPreutter - realOverlap)) * prevMsLength;
+        (realPreutter / (realPreutter - realOverlap)) * prevLength;
       returnParams.overlap =
-        (realOverlap / (realPreutter - realOverlap)) * prevMsLength;
+        (realOverlap / (realPreutter - realOverlap)) * prevLength;
       returnParams.stp = realPreutter - returnParams.preutter + realStp;
     } else {
       returnParams.preutter = realPreutter;
