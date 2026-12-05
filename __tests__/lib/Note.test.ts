@@ -1349,6 +1349,29 @@ describe("RenderNote", () => {
     expect(p[4]).toBeCloseTo(0);
   });
 
+  it("時間軸の終端が補間区間の途中の場合、時間軸の範囲内のみ補間する", () => {
+    const n = new Note();
+    n.pbs = "0;0";
+    n.pbw = "100";
+    n.pby = "10";
+    n.pbm = "s";
+    // 補間区間は0〜0.1秒だが、時間軸は0.05秒まで
+    const t = [0, 0.025, 0.05];
+    const p = n.getInterpPitch(n, t, 0);
+    expect(p).toEqual([0, 25, 50]);
+  });
+
+  it("時間軸の終端より後ろから始まる補間区間は無視する", () => {
+    const n = new Note();
+    n.pbs = "0;0";
+    n.pbw = "100";
+    n.pby = "10";
+    n.pbm = "s";
+    const t = [0, 0.025, 0.05];
+    const p = n.getInterpPitch(n, t, -200);
+    expect(p).toEqual([0, 0, 0]);
+  });
+
   // Phase 2: ピッチ計算early returnテスト
   it("pbsがundefinedの場合getInterpPitchは全て0を返す", () => {
     const n = new Note();

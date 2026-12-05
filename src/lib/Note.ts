@@ -830,11 +830,13 @@ export class Note {
       if (i === 0) {
         return;
       }
-      if (timeAxis.slice(-1)[0] < t / 1000) {
+      /** 時間軸の終端より後ろから始まる区間は対象外。終端をまたぐ区間は、時間軸の範囲内のみ補間する */
+      if (timeAxis.slice(-1)[0] < x[i - 1] / 1000) {
         return;
       }
       const start = timeAxis.findIndex((v) => v >= x[i - 1] / 1000);
-      const end = timeAxis.findIndex((v) => v >= t / 1000);
+      const endIndex = timeAxis.findIndex((v) => v >= t / 1000);
+      const end = endIndex === -1 ? timeAxis.length - 1 : endIndex;
       const cycle = (t - x[i - 1]) / 1000;
       const height = (y[i] === undefined ? 0 : y[i]) - y[i - 1];
       if (end <= start) {
