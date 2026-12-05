@@ -23,7 +23,6 @@ const vowelN = /ん$/;
 
 /**
  * 連続音(VCV)と単独音(CV)のみを対象とする日本語のphonemizer。
- * CVVCに対応するJPAutoPhonemizerから、VCの挿入に関する処理を除いたもの。
  */
 export class JPCVorVCVPhonemizer extends BasePhonemizer {
   name = "phonemizer.JPCVorVCVPhonemizer";
