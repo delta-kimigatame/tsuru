@@ -293,6 +293,16 @@ test`;
       expect(vowelRegs[1].reg.test("け")).toBe(true);
       expect(vowelRegs[1].reg.test("げ")).toBe(true);
     });
+
+    it("後方一致で判定する(文字列の途中に含まれるCVでは一致しない)", () => {
+      const vowelRegs = presamp.vowelRegs;
+      const symbolOf = (cv: string) =>
+        vowelRegs.find((v) => v.reg.test(cv))?.symbol;
+      expect(symbolOf("きゅ")).toBe("u");
+      expect(symbolOf("きゃ")).toBe("a");
+      expect(symbolOf("きょ")).toBe("o");
+      expect(symbolOf("か")).toBe("a");
+    });
   });
 
   describe("VCVRegExp", () => {

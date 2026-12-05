@@ -770,9 +770,11 @@ export class Presamp {
     return this.vowels.map((v) => {
       return {
         reg: new RegExp(
-          v.CVs.map((c) => c.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&")).join(
-            "|",
-          ) + "$",
+          "(?:" +
+            v.CVs.map((c) => c.replace(/[-\/\\^$*+?.()|[\]{}]/g, "\\$&")).join(
+              "|",
+            ) +
+            ")$",
         ),
         symbol: v.symbol,
       };
