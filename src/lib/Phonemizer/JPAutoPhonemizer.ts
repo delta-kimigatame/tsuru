@@ -307,6 +307,48 @@ const consonantParams: ConsonantParam[] = [
   },
 ];
 
+/**
+ * 単独音のCV要素から子音パラメータを引くための索引。cvsに重複がある場合は先に定義されたものを優先する。
+ */
+const consonantByCv = new Map<string, ConsonantParam>();
+for (const consonantParam of consonantParams) {
+  for (const cv of consonantParam.cvs) {
+    if (!consonantByCv.has(cv)) consonantByCv.set(cv, consonantParam);
+  }
+}
+
+/**
+ * 音源ごとのotoの検索結果。
+ * utauotoのGetRecordFromAliasは呼ぶたびにエイリアス全件の配列を作って線形探索するため、結果を保持する。
+ * 音源のotoは実行中に増減しないため、音源をキーにして保持すれば無効化は不要。
+ */
+const otoLookupCache = new WeakMap<
+  BaseVoiceBank,
+  Map<string, OtoRecord | null>
+>();
+
+/**
+ * vb.getOtoRecordの結果を音源ごとにメモ化して返す。見つからない場合はnullを返す。
+ */
+const lookupOto = (
+  vb: BaseVoiceBank,
+  alias: string,
+  notenum: number,
+  voiceColor: string,
+): OtoRecord | null => {
+  let cache = otoLookupCache.get(vb);
+  if (cache === undefined) {
+    cache = new Map();
+    otoLookupCache.set(vb, cache);
+  }
+  const key = `${notenum}\t${voiceColor}\t${alias}`;
+  const cached = cache.get(key);
+  if (cached !== undefined) return cached;
+  const record = vb.getOtoRecord(alias, notenum, voiceColor) ?? null;
+  cache.set(key, record);
+  return record;
+};
+
 export class JPAutoPhonemizer extends BasePhonemizer {
   name = "phonemizer.JPAutoPhonemizer";
   /**
@@ -329,18 +371,19 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     }
     /** 変換要否を判定する。!マークがある場合変換しない */
     if (lyric.includes("!")) {
-      return vb.getOtoRecord(lyric.replace("!", ""), notenum, voiceColor);
+      return lookupOto(vb, lyric.replace("!", ""), notenum, voiceColor);
     }
     /** 入力されている歌詞からCV部分を抽出する。CV部分はmatch[2]に格納されるはず */
     const match = reg.exec(lyric);
-    if (!match) return vb.getOtoRecord(lyric, notenum, voiceColor);
+    if (!match) return lookupOto(vb, lyric, notenum, voiceColor);
     const cvPart = match[2];
     const suffixPart = match[3];
     /** prefix.map無効フラグはmatch[2]に含まれてないため、別途含まれているか確認しておく*/
     const noPrefixMap: boolean = lyric.includes("?");
 
     /** suffix付き連続音のエイリアスの有無をチェックし、非nullならその値を返す */
-    const withSuffixVCVRecord = vb.getOtoRecord(
+    const withSuffixVCVRecord = lookupOto(
+      vb,
       (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart + suffixPart,
       notenum,
       voiceColor,
@@ -348,7 +391,8 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     if (withSuffixVCVRecord) return withSuffixVCVRecord;
 
     /** 連続音エイリアスの有無をチェックし、非nullならその値を返す */
-    const VCVRecord = vb.getOtoRecord(
+    const VCVRecord = lookupOto(
+      vb,
       (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart,
       notenum,
       voiceColor,
@@ -357,13 +401,15 @@ export class JPAutoPhonemizer extends BasePhonemizer {
 
     /** フレーズの先頭ノートではない場合、母音結合エイリアスの有無をチェックする */
     if (prevPhoneme !== "-") {
-      const withSuffixAutoConnectCVRecord = vb.getOtoRecord(
+      const withSuffixAutoConnectCVRecord = lookupOto(
+        vb,
         (noPrefixMap ? "?" : "") + "* " + cvPart + suffixPart,
         notenum,
         voiceColor,
       );
       if (withSuffixAutoConnectCVRecord) return withSuffixAutoConnectCVRecord;
-      const autoConnectCVRecord = vb.getOtoRecord(
+      const autoConnectCVRecord = lookupOto(
+        vb,
         (noPrefixMap ? "?" : "") + "* " + cvPart,
         notenum,
         voiceColor,
@@ -372,15 +418,16 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     }
 
     /** 単独音用のエイリアスの有無をチェックする */
-    const withSuffixCVRecord = vb.getOtoRecord(
+    const withSuffixCVRecord = lookupOto(
+      vb,
       (noPrefixMap ? "?" : "") + cvPart + suffixPart,
       notenum,
       voiceColor,
     );
     if (withSuffixCVRecord) return withSuffixCVRecord;
 
-    if (withSuffixCVRecord) return withSuffixCVRecord;
-    const CVRecord = vb.getOtoRecord(
+    const CVRecord = lookupOto(
+      vb,
       (noPrefixMap ? "?" : "") + cvPart,
       notenum,
       voiceColor,
@@ -389,7 +436,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     if (CVRecord) return CVRecord;
 
     /** いずれにも該当しない場合、入力値を返す。戻り値はnullの場合もあり得る */
-    return vb.getOtoRecord(lyric, notenum, voiceColor);
+    return lookupOto(vb, lyric, notenum, voiceColor);
   }
 
   /**
@@ -412,15 +459,15 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const noPrefixMap: boolean = lyric.includes("?");
     const alias = (noPrefixMap ? "?" : "") + prevPhoneme + " " + consonant;
     if (suffixPart !== "") {
-      const withSuffixRecord = vb.getOtoRecord(
+      const withSuffixRecord = lookupOto(
+        vb,
         alias + suffixPart,
         notenum,
         voiceColor,
       );
       if (withSuffixRecord) return withSuffixRecord;
     }
-    const record = vb.getOtoRecord(alias, notenum, voiceColor);
-    return record ? record : null;
+    return lookupOto(vb, alias, notenum, voiceColor);
   }
 
   protected _applyOto(note: Note, vb: BaseVoiceBank): void {
@@ -575,14 +622,8 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     /** CV要素が見つからなければnullを返す */
     const match = reg.exec(lyric);
     if (!match) return null;
-    const cv = match[2];
     /** CV要素に対応するConsonantParamを探す */
-    for (const consonantParam of consonantParams) {
-      if (consonantParam.cvs.includes(cv)) {
-        return consonantParam;
-      }
-    }
-    return null;
+    return consonantByCv.get(match[2]) ?? null;
   }
 
   /**
@@ -606,6 +647,11 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     if (!vb || !note || !note.next) return null;
     const next = note.next;
     if (note.lyric === undefined || next.lyric === undefined) return null;
+    /**
+     * 歌詞から子音が決まらない場合(休符、VCV形式、!指定など)は、oto検索を行わずに終了する。
+     * 変換後のエイリアスがVCVかどうかの判定は、nextOtoを解決した後のgetNextConsonantで行う。
+     */
+    if (!this.getNextConsonant(next, null)) return null;
     const prevPhoneme = this.getLastPhoneme(note, vb);
     /** 後続ノートのエイリアスは毎回解決し直す。note.next.otoは古い場合や未解決の場合があるため参照しない */
     const nextOto: OtoRecord | null =

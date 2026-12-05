@@ -237,24 +237,21 @@ describe("JPAutoPhonemizer", () => {
       const note = createTestNote("か");
       note.prev = prevNote;
 
-      // VCV検索: null, 母音結合: null, CV検索: 見つかる
-      (vb.getOtoRecord as any)
-        .mockReturnValueOnce(null) // suffix付きVCV
-        .mockReturnValueOnce(null) // VCV
-        .mockReturnValueOnce(null) // suffix付き母音結合
-        .mockReturnValueOnce(null) // 母音結合
-        .mockReturnValueOnce(null) // suffix付きCV
-        .mockReturnValue({
-          // CV
-          alias: "か",
-          pre: 100,
-          overlap: 50,
-          offset: 0,
-          velocity: 150,
-          blank: 0,
-          dirpath: "",
-          filename: "ka.wav",
-        });
+      // VCV検索: null, 母音結合: null, CV検索("か")のみ見つかる
+      (vb.getOtoRecord as any).mockImplementation((alias: string) =>
+        alias === "か"
+          ? {
+              alias: "か",
+              pre: 100,
+              overlap: 50,
+              offset: 0,
+              velocity: 150,
+              blank: 0,
+              dirpath: "",
+              filename: "ka.wav",
+            }
+          : null,
+      );
 
       phonemizer.applyOto(note, vb);
 
