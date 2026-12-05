@@ -375,6 +375,15 @@ export class JPAutoPhonemizer extends BasePhonemizer {
    */
   private vb: BaseVoiceBank | undefined = undefined;
 
+  /**
+   * 歌詞を解釈する前に、歌詞を平仮名などの標準的な表記へ正規化する。
+   * 歌詞の解釈(oto検索、直前の母音の判定、子音の判定)はすべてこの結果に対して行う。
+   * 既定では何もしない。入力表記を変換する派生クラスが上書きする。
+   */
+  protected normalizeLyric(lyric: string): string {
+    return lyric;
+  }
+
   protected getOtoRecord(
     vb,
     prevPhoneme,
@@ -382,6 +391,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     notenum,
     voiceColor,
   ): OtoRecord | null {
+    lyric = this.normalizeLyric(lyric);
     /** lyricが空文字列の場合nullを返す */
     if (lyric === "") {
       return null;
@@ -470,7 +480,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
   ): OtoRecord | null {
     const notenum = src.notenum;
     const voiceColor = src.voiceColor ? src.voiceColor : "";
-    const lyric = src.lyric ? src.lyric : "";
+    const lyric = this.normalizeLyric(src.lyric ? src.lyric : "");
     const match = reg.exec(lyric);
     const suffixPart = match ? match[3] : "";
     const noPrefixMap: boolean = lyric.includes("?");
@@ -593,7 +603,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
 
   protected _getLastPhoneme(note: Note | undefined, vb: BaseVoiceBank): string {
     if (!note) return "-";
-    const match = reg.exec(note.lyric);
+    const match = reg.exec(this.normalizeLyric(note.lyric));
     if (!match) return "-";
     else if (vowelA.test(match[2])) return "a";
     else if (vowelI.test(match[2])) return "i";
@@ -624,7 +634,7 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     resolvedOto?: OtoRecord | null,
   ): ConsonantParam | null {
     if (!note) return null;
-    const lyric = note.lyric ? note.lyric : "";
+    const lyric = this.normalizeLyric(note.lyric ? note.lyric : "");
     /** !が含まれる場合は変換しない指定なので、直前へのVC挿入も行わない */
     if (lyric.includes("!")) return null;
     /** 入力値がVCVの場合はnullを返す */
