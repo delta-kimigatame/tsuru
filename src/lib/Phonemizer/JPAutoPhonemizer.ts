@@ -73,6 +73,23 @@ interface VCPlan {
 const roundTargetMs = (ms: number): number =>
   Math.max((Math.round(ms / 50) + 1) * 50, 0);
 
+/**
+ * VC挿入時に最低限確保するクロスフェードの長さ(ms)。暫定値であり、聴感で調整する。
+ */
+const MIN_CROSSFADE_MS = 20;
+
+/**
+ * 通常ノートにVCを挿入するために、VCのノート部分(V)に加えてノート長に求める余裕。
+ * 最低クロスフェード長さ3つ分とする。
+ */
+const VC_MIN_MARGIN_MS = MIN_CROSSFADE_MS * 3;
+
+/**
+ * 通常ノートの先行発声位置(ノート時間0)から、VCに侵食させず元ノートの母音として保護する範囲の、ノート長に対する割合。
+ * 固定範囲の終端がこれより短い場合は固定範囲の終端までを保護する。暫定値であり、聴感で調整する。
+ */
+const VC_PROTECT_RATIO = 0.25;
+
 const consonantParams: ConsonantParam[] = [
   {
     consonant: "k",
@@ -631,9 +648,14 @@ export class JPAutoPhonemizer extends BasePhonemizer {
    * 結果はキャッシュせず、ノート列と音源から毎回計算する。
    *
    * 通常ノート:
-   *  - VCのノート部分の長さVがノート長以下であること。
-   *  - VCの発声開始位置(offsetから数えた原音wav上の位置)が、ノートの固定範囲以後であること。
-   *    発声開始位置 = atStp + atPreutter + ノート長 - V - VCの先行発声
+   *  - ノート長Lが、VCのノート部分の長さVに最低クロスフェード長さ3つ分を加えた長さ以上であること。
+   *  - VCの(先行発声 - オーバーラップ)が元ノートの保護範囲にかからないように、VCをautofitする。
+   *    保護範囲 = max(min(L * VC_PROTECT_RATIO, 固定範囲の終端(ノート時間換算)), 最低クロスフェード長さ)
+   *    固定範囲の終端 = max(F - atStp - atPreutter, 0)
+   *    前側に使える余白 = L - V - 保護範囲
+   *    余白が最低クロスフェード長さ未満の場合は挿入しない。
+   *  - VCの先行発声がL - Vを超える場合(VCの頭がノート時間0より前に出る場合)は、
+   *    オーバーラップの終端を保ったまま先行発声とオーバーラップを同量縮め、stpで補う。
    * 休符:
    *  - 先頭の無音部を残せる場合はsplit、残せない場合はreplace(休符全体をVCに置き換える)。
    *
@@ -678,16 +700,40 @@ export class JPAutoPhonemizer extends BasePhonemizer {
     const vcLength = this.getVCTargetLength(note, record, consonant, nextOto);
 
     if (!isRest) {
-      if (vcLength > msLength) return null;
-      const fit = this.vcAutoFitParam(note, record, vcLength);
+      if (msLength < vcLength + VC_MIN_MARGIN_MS) return null;
       const atPreutter = note.atPreutter ? note.atPreutter : 0;
       const atStp = note.atStp ? note.atStp : 0;
       const fixedRange =
         (note.oto && Number.isFinite(note.oto.velocity)
           ? note.oto.velocity
           : 0) * note.velocityRate;
-      const vcStart = atStp + atPreutter + msLength - vcLength - fit.preutter;
-      if (vcStart < fixedRange) return null;
+      /** 固定範囲の終端を、ノートの開始を0とするノート時間に換算する。ノート開始より前は前のノートとのクロスフェードに使われるため0で下限を設ける */
+      const fixedEnd = Math.max(fixedRange - atStp - atPreutter, 0);
+      /**
+       * 固定範囲の終端がノート長の一定割合を超える場合は、ノート長の一定割合までを保護する。
+       * VCのオーバーラップは保護範囲の終端までに収まるため、最低クロスフェード長さを下限とする。
+       */
+      const protectedEnd = Math.max(
+        Math.min(msLength * VC_PROTECT_RATIO, fixedEnd),
+        MIN_CROSSFADE_MS,
+      );
+      const space = msLength - vcLength - protectedEnd;
+      if (space < MIN_CROSSFADE_MS) return null;
+      let fit = this.vcAutoFitParam(note, record, vcLength, space);
+      /**
+       * VCの頭(ノート時間でノート長-V-先行発声)が、ノート時間0より前に出ないようにする。
+       * 前のVCとクロスフェードするノートのフェードインはノート時間0で終わるため、
+       * 頭がこれより前に出ると、フェードイン終了前にフェードアウトが始まりエンベロープが破綻する。
+       * オーバーラップの終端を動かさず、先行発声とオーバーラップを同じ量だけ縮め、縮めた分はstpで補う。
+       */
+      const excess = fit.preutter - (msLength - vcLength);
+      if (excess > 0) {
+        fit = {
+          preutter: fit.preutter - excess,
+          overlap: fit.overlap - excess,
+          stp: fit.stp + excess,
+        };
+      }
       return {
         mode: "insert",
         record,
@@ -961,7 +1007,9 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       envelope.value[3] = 0;
     };
     if (prevPlan) {
-      if (prevPlan.consonant.crossfade) fadeIn(prevPlan.length);
+      if (prevPlan.consonant.crossfade) {
+        fadeIn(prevPlan.length);
+      }
     } else if (
       note.prev !== undefined &&
       note.prev.lyric !== "R" &&
@@ -1087,11 +1135,9 @@ export class JPAutoPhonemizer extends BasePhonemizer {
       pitches: encodePitch(vcPitch),
     } as ResampRequest;
     /** クロスフェードしない場合、VCの末尾のフェードアウトは10msとする */
+    const requestedFadeOutMs = plan.consonant.crossfade ? plan.length : 10;
     const fadeOutMs = Math.max(
-      Math.min(
-        plan.consonant.crossfade ? plan.length : 10,
-        vcOutputMs - plan.overlap,
-      ),
+      Math.min(requestedFadeOutMs, vcOutputMs - plan.overlap),
       0,
     );
     const append = {

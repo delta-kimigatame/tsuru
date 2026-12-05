@@ -1021,28 +1021,106 @@ describe("JPAutoPhonemizer", () => {
       expect(phonemizer.planVC(a, vb2)?.length).toBe(100);
     });
 
-    it("VCの発声開始位置が固定範囲より前になる場合はVCを挿入しない", () => {
-      // 発声開始位置 = 80 + 500 - 60 - 70 = 450
-      const tooLong = makeVb([
-        rec("あ", 80, 40, 451),
-        rec("か", 60, 10, 50),
-        rec("a k", 70, 30, 60),
-      ]);
-      const [a] = setup(tooLong, createTestNote("あ"), createTestNote("か"));
-      expect(phonemizer.planVC(a, tooLong)).toBeNull();
-      expect(phonemizer.getNotesCount(tooLong, a)).toBe(1);
+    it("保護範囲(ノート長の1/4と固定範囲の終端の小さい方)にかからないようにVCの先行発声とオーバーラップをautofitする", () => {
+      // ノート長L = 125ms(tempo120, 120tick)、V = 60。固定範囲の終端(ノート時間) = F - atPreutter = F - 80
+      // 保護範囲 = min(31.25, F - 80)、余白 = 125 - 60 - 保護範囲
+      const makeVb2 = (fixed: number) =>
+        makeVb([
+          rec("あ", 80, 40, fixed),
+          rec("か", 60, 10, 50),
+          rec("a k", 70, 30, 60),
+        ]);
+      const shortNote = () => createTestNote("あ", 60, 120, 120);
 
-      const justFit = makeVb([
-        rec("あ", 80, 40, 450),
-        rec("か", 60, 10, 50),
-        rec("a k", 70, 30, 60),
-      ]);
-      const [b] = setup(justFit, createTestNote("あ"), createTestNote("か"));
-      expect(phonemizer.planVC(b, justFit)).not.toBeNull();
+      // 固定範囲の終端=20 < 31.25 なので保護範囲=20、余白=45 >= 先行発声-オーバーラップ(40) で比例縮小はしない。
+      // ただしVCの頭(L - V - 先行発声 = 125 - 60 - 70 = -5)がノート時間0より前に出るため、
+      // オーバーラップの終端(25)を保って先行発声とオーバーラップを5ずつ縮め、stpで補う。
+      const roomy = makeVb2(100);
+      const [a] = setup(roomy, shortNote(), createTestNote("か"));
+      const roomyPlan = phonemizer.planVC(a, roomy);
+      expect(roomyPlan?.mode).toBe("insert");
+      expect(roomyPlan?.preutter).toBeCloseTo(65);
+      expect(roomyPlan?.overlap).toBeCloseTo(25);
+      expect(roomyPlan?.stp).toBeCloseTo(5);
+
+      // 固定範囲の終端が大きくても保護範囲は31.25で頭打ちになり、余白=33.75 < 40 なので比例縮小しstpで補う
+      const ratio = 33.75 / 40;
+      for (const fixed of [451, 500, 1000]) {
+        const tight = makeVb2(fixed);
+        const [b] = setup(tight, shortNote(), createTestNote("か"));
+        const tightPlan = phonemizer.planVC(b, tight);
+        expect(tightPlan?.mode).toBe("insert");
+        expect(tightPlan?.preutter).toBeCloseTo(70 * ratio);
+        expect(tightPlan?.overlap).toBeCloseTo(30 * ratio);
+        expect(tightPlan?.stp).toBeCloseTo(70 - 70 * ratio);
+        expect(phonemizer.getNotesCount(tight, b)).toBe(2);
+      }
     });
 
-    it("固定範囲は子音速度によって伸縮する", () => {
-      // velocity=0 のとき velocityRate=2。発声開始位置 = 160 + 500 - 60 - 70 = 530
+    it("VCの頭がノート時間0より前に出る場合は、オーバーラップの終端を保って先行発声とオーバーラップを同量縮める", () => {
+      // L = 125ms、V = 60、保護範囲 = 31.25、余白 = 33.75。VCの先行発声=100、オーバーラップ=60
+      // 比例縮小で先行発声=84.375、オーバーラップ=50.625。L - V = 65 を超える19.375を同量縮める。
+      const vb2 = makeVb([
+        rec("あ", 80, 40, 500),
+        rec("か", 60, 10, 50),
+        rec("a k", 100, 60, 60),
+      ]);
+      const [a] = setup(
+        vb2,
+        createTestNote("あ", 60, 120, 120),
+        createTestNote("か"),
+      );
+      const plan = phonemizer.planVC(a, vb2);
+      expect(plan?.mode).toBe("insert");
+      expect(plan?.preutter).toBeCloseTo(65);
+      expect(plan?.overlap).toBeCloseTo(31.25);
+      expect(plan?.stp).toBeCloseTo(35);
+      // VCの頭はノート時間0以降、オーバーラップの終端は保護範囲の終端(31.25)
+      expect(125 - 60 - plan!.preutter).toBeGreaterThanOrEqual(-1e-9);
+      expect(125 - 60 - plan!.preutter + plan!.overlap).toBeCloseTo(31.25);
+    });
+
+    it("固定範囲の終端が最低クロスフェード長より短い場合も、オーバーラップは最低クロスフェード長(20ms)以上を確保する", () => {
+      // 固定範囲の終端 = 80 - 80 = 0。保護範囲は下限の20となる
+      const vb2 = makeVb([
+        rec("あ", 80, 40, 80),
+        rec("か", 60, 10, 50),
+        rec("a k", 70, 30, 60),
+      ]);
+      const [a] = setup(
+        vb2,
+        createTestNote("あ", 60, 120, 120),
+        createTestNote("か"),
+      );
+      const plan = phonemizer.planVC(a, vb2);
+      expect(plan?.mode).toBe("insert");
+      expect(plan!.overlap).toBeGreaterThanOrEqual(20 - 1e-9);
+      expect(125 - 60 - plan!.preutter).toBeGreaterThanOrEqual(-1e-9);
+    });
+
+    it("余白が最低クロスフェード長(20ms)未満の場合は挿入しない", () => {
+      // L = 250ms、固定範囲の終端が大きい場合の保護範囲 = 62.5、余白 = 187.5 - V
+      const makeVb2 = (vcPre: number) =>
+        makeVb([
+          rec("あ", 80, 40, 500),
+          rec("か", vcPre, 10, 50),
+          rec("a k", 70, 30, 60),
+        ]);
+      const longNote = () => createTestNote("あ", 60, 120, 240);
+
+      // 余白=20は挿入でき、余白<20は挿入しない
+      const limit = makeVb2(167.5);
+      const [a] = setup(limit, longNote(), createTestNote("か"));
+      expect(phonemizer.planVC(a, limit)?.mode).toBe("insert");
+      const over = makeVb2(167.51);
+      const [b] = setup(over, longNote(), createTestNote("か"));
+      expect(phonemizer.planVC(b, over)).toBeNull();
+      expect(phonemizer.getNotesCount(over, b)).toBe(1);
+    });
+
+    it("固定範囲の終端は子音速度によって伸縮するが、保護範囲はノート長の1/4で頭打ちになる", () => {
+      // velocity=0 のとき velocityRate=2。固定範囲の終端 = 300*2 - 80*2 = 440。
+      // 保護範囲 = min(500/4, 440) = 125、V = 60、余白 = 500 - 60 - 125 = 315 なので挿入する(上限がなければ余白0で挿入されない)
       const vb2 = makeVb([
         rec("あ", 80, 40, 300),
         rec("か", 60, 10, 50),
@@ -1051,8 +1129,27 @@ describe("JPAutoPhonemizer", () => {
       const first = createTestNote("あ");
       first.velocity = 0;
       const [a] = setup(vb2, first, createTestNote("か"));
-      // 固定範囲 = 300 * 2 = 600 > 530
+      const plan = phonemizer.planVC(a, vb2);
+      expect(plan?.mode).toBe("insert");
+      expect(plan?.stp).toBe(0);
+    });
+
+    it("ノート長がVに最低クロスフェード長さ3つ分(60ms)を加えた長さ未満の場合はVCを挿入しない", () => {
+      const vb2 = makeVb(baseRecords());
+      // length=115 → 119.79ms < 60 + 60
+      const [a] = setup(
+        vb2,
+        createTestNote("あ", 60, 120, 115),
+        createTestNote("か"),
+      );
       expect(phonemizer.planVC(a, vb2)).toBeNull();
+      // length=116 → 120.83ms >= 120
+      const [b] = setup(
+        vb2,
+        createTestNote("あ", 60, 120, 116),
+        createTestNote("か"),
+      );
+      expect(phonemizer.planVC(b, vb2)?.mode).toBe("insert");
     });
 
     it("Vがノート長を超える場合はVCを挿入しない", () => {
