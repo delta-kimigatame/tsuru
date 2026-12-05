@@ -8,8 +8,7 @@ import { BasePhonemizer } from "../BasePhonemizer";
 import { Note } from "../Note";
 import { BaseVoiceBank } from "../VoiceBanks/BaseVoiceBank";
 
-const reg = /^([^ぁ-んァ-ヶ]*)([ぁ-んァ-ヶ]+)([^ ]*)$/;
-const VCVCheck = /[-aiuron] ([ぁ-んァ-ヶ]+)/;
+const reg = /^([^ぁ-んァ-ヶ・]*)(・?[ぁ-んァ-ヶ]+)([^ ]*)$/;
 const vowelA =
   /[あかさたなはまやらわがざだばぱぁゃゎアカサタナハマヤラワガザダバパァャヮ]$/;
 const vowelI =
@@ -21,18 +20,35 @@ const vowelE =
 const vowelO =
   /[おこそとのほもよろをごぞどぼぽぉょオコソトノホモヨロヲゴゾドボポォョ]$/;
 const vowelN = /ん$/;
-const CVVowels = /^[あいうえおん]$/;
 
+/**
+ * 連続音(VCV)と単独音(CV)のみを対象とする日本語のphonemizer。
+ * CVVCに対応するJPAutoPhonemizerから、VCの挿入に関する処理を除いたもの。
+ */
 export class JPCVorVCVPhonemizer extends BasePhonemizer {
   name = "phonemizer.JPCVorVCVPhonemizer";
+
+  /**
+   * 歌詞を解釈する前に、歌詞を平仮名などの標準的な表記へ正規化する。
+   * 歌詞の解釈(oto検索、直前の母音の判定)はすべてこの結果に対して行う。
+   * 既定では何もしない。入力表記を変換する派生クラスが上書きする。
+   */
+  protected normalizeLyric(lyric: string): string {
+    return lyric;
+  }
 
   protected getOtoRecord(
     vb,
     prevPhoneme,
     lyric,
     notenum,
-    voiceColor
+    voiceColor,
   ): OtoRecord | null {
+    lyric = this.normalizeLyric(lyric);
+    /** lyricが空文字列の場合nullを返す */
+    if (lyric === "") {
+      return null;
+    }
     /** 変換要否を判定する。!マークがある場合変換しない */
     if (lyric.includes("!")) {
       return vb.getOtoRecord(lyric.replace("!", ""), notenum, voiceColor);
@@ -40,54 +56,55 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
     /** 入力されている歌詞からCV部分を抽出する。CV部分はmatch[2]に格納されるはず */
     const match = reg.exec(lyric);
     if (!match) return vb.getOtoRecord(lyric, notenum, voiceColor);
+    const cvPart = match[2];
+    const suffixPart = match[3];
     /** prefix.map無効フラグはmatch[2]に含まれてないため、別途含まれているか確認しておく*/
     const noPrefixMap: boolean = lyric.includes("?");
 
     /** suffix付き連続音のエイリアスの有無をチェックし、非nullならその値を返す */
     const withSuffixVCVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + prevPhoneme + " " + match[2] + match[3],
+      (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart + suffixPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (withSuffixVCVRecord) return withSuffixVCVRecord;
 
     /** 連続音エイリアスの有無をチェックし、非nullならその値を返す */
     const VCVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + prevPhoneme + " " + match[2],
+      (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (VCVRecord) return VCVRecord;
 
     /** フレーズの先頭ノートではない場合、母音結合エイリアスの有無をチェックする */
     if (prevPhoneme !== "-") {
       const withSuffixAutoConnectCVRecord = vb.getOtoRecord(
-        (noPrefixMap ? "?" : "") + "* " + match[2] + match[3],
+        (noPrefixMap ? "?" : "") + "* " + cvPart + suffixPart,
         notenum,
-        voiceColor
+        voiceColor,
       );
       if (withSuffixAutoConnectCVRecord) return withSuffixAutoConnectCVRecord;
       const autoConnectCVRecord = vb.getOtoRecord(
-        (noPrefixMap ? "?" : "") + "* " + match[2],
+        (noPrefixMap ? "?" : "") + "* " + cvPart,
         notenum,
-        voiceColor
+        voiceColor,
       );
       if (autoConnectCVRecord) return autoConnectCVRecord;
     }
 
     /** 単独音用のエイリアスの有無をチェックする */
     const withSuffixCVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + match[2] + match[3],
+      (noPrefixMap ? "?" : "") + cvPart + suffixPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
     if (withSuffixCVRecord) return withSuffixCVRecord;
 
-    if (withSuffixCVRecord) return withSuffixCVRecord;
     const CVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + match[2],
+      (noPrefixMap ? "?" : "") + cvPart,
       notenum,
-      voiceColor
+      voiceColor,
     );
 
     if (CVRecord) return CVRecord;
@@ -114,7 +131,7 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
       prevPhoneme,
       note.lyric,
       note.notenum,
-      note.voiceColor ? note.voiceColor : ""
+      note.voiceColor ? note.voiceColor : "",
     );
     if (record === null) {
       note.oto = undefined;
@@ -138,14 +155,14 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
         note.preutter !== undefined
           ? note.preutter * rate
           : note.otoPreutter !== undefined
-          ? note.otoPreutter * rate
-          : undefined;
+            ? note.otoPreutter * rate
+            : undefined;
       note.atOverlap =
         note.overlap !== undefined
           ? note.overlap * rate
           : note.otoOverlap !== undefined
-          ? note.otoOverlap * rate
-          : undefined;
+            ? note.otoOverlap * rate
+            : undefined;
       note.atStp = note.stp !== undefined ? note.stp : 0;
       return;
     }
@@ -176,26 +193,14 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
       note.atOverlap = realOverlap;
       note.atStp = realStp;
     }
-
-    /**自動クロスフェード */
-    if (note.prev.lyric !== "R" && note.atOverlap >= 20) {
-      if (note.prev.envelope === undefined)
-        note.prev.setEnvelope(defaultNote.envelope);
-      if (note.envelope === undefined) note.setEnvelope(defaultNote.envelope);
-      note.prev.envelope.point[2] = note.atOverlap;
-      note.prev.envelope.value[2] = 100;
-      note.prev.envelope.point[3] = 0;
-      note.prev.envelope.value[3] = 0;
-      note.envelope.point[1] = note.atOverlap;
-      note.envelope.value[1] = 100;
-      note.envelope.point[0] = 0;
-      note.envelope.value[0] = 0;
-    }
+    /**
+     * エンベロープによるクロスフェードはノートの値を変更せず、getRequestParamでレンダリング時にだけ反映する。
+     */
   }
 
   protected _getLastPhoneme(note: Note | undefined, vb: BaseVoiceBank): string {
     if (!note) return "-";
-    const match = reg.exec(note.lyric);
+    const match = reg.exec(this.normalizeLyric(note.lyric));
     if (!match) return "-";
     else if (vowelA.test(match[2])) return "a";
     else if (vowelI.test(match[2])) return "i";
@@ -209,17 +214,62 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
     return note.msLength;
   }
 
+  /**
+   * レンダリング用のエンベロープを返す。ノートのエンベロープやdefaultValue.envelopeは変更しない。
+   * - 頭のフェードイン(p1,p2): 前のノートが休符でなく、かつオーバーラップが20ms以上の場合にオーバーラップの長さ。
+   * - 末尾のフェードアウト(p3,p4): 次のノートが休符でなく、かつ次のノートのオーバーラップが20ms以上の場合にそのオーバーラップの長さ。
+   */
+  protected getRenderEnvelope(
+    note: Note,
+    defaultValue: defaultParam,
+  ): { point: Array<number>; value: Array<number> } {
+    const base = note.envelope ? note.envelope : defaultValue.envelope;
+    const envelope = { point: [...base.point], value: [...base.value] };
+    while (envelope.point.length < 3) {
+      envelope.point.push(defaultNote.envelope.point[envelope.point.length]);
+    }
+    while (envelope.value.length < 4) {
+      envelope.value.push(defaultNote.envelope.value[envelope.value.length]);
+    }
+    if (
+      note.prev !== undefined &&
+      note.prev.lyric !== "R" &&
+      note.atOverlap >= 20
+    ) {
+      envelope.point[0] = 0;
+      envelope.value[0] = 0;
+      envelope.point[1] = note.atOverlap;
+      envelope.value[1] = 100;
+    }
+    if (
+      note.next !== undefined &&
+      note.next.lyric !== "R" &&
+      note.next.atOverlap >= 20
+    ) {
+      envelope.point[2] = note.next.atOverlap;
+      envelope.value[2] = 100;
+      envelope.point[3] = 0;
+      envelope.value[3] = 0;
+    }
+    return envelope;
+  }
+
   protected _getRequestParamm(
     vb: BaseVoiceBank,
     note: Note,
     flags: string,
-    defaultValue: defaultParam
+    defaultValue: defaultParam,
   ): { resamp: ResampRequest | undefined; append: AppendRequestBase }[] {
     if (note.oto === undefined) {
       note.applyOto(vb);
     } else {
       note.autoFitParam();
     }
+    /** 後続ノートのatOverlapは末尾のフェードアウトに使うため、あらかじめ最新の値に更新しておく */
+    if (note.next !== undefined) {
+      note.next.autoFitParam();
+    }
+    const envelope = this.getRenderEnvelope(note, defaultValue);
     const params = [{ resamp: undefined, append: undefined }];
     if (note.oto !== undefined && !note.direct) {
       params[0]["resamp"] = {
@@ -266,14 +316,14 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
             : note.oto.filename,
         stp: note.atStp + note.oto.offset,
         length: note.outputMs,
-        envelope: note.envelope ? note.envelope : defaultValue.envelope,
+        envelope,
         overlap: note.atOverlap,
       } as AppendRequestBase;
     } else if (note.oto !== undefined) {
       params[0]["append"] = {
         stp: note.atStp,
         length: note.outputMs,
-        envelope: note.envelope ? note.envelope : defaultValue.envelope,
+        envelope,
         overlap: note.atOverlap,
       } as AppendRequestBase;
     } else {

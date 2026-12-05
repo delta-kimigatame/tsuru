@@ -1,5 +1,6 @@
 import OtoRecord from "utauoto/dist/OtoRecord";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultNote } from "../../../src/config/note";
 import { Note } from "../../../src/lib/Note";
 import { JPCVorVCVPhonemizer } from "../../../src/lib/Phonemizer/JPCVorVCVPhonemizer";
 import { BaseVoiceBank } from "../../../src/lib/VoiceBanks/BaseVoiceBank";
@@ -93,7 +94,7 @@ describe("JPCVorVCVPhonemizer", () => {
       filename: "file.wav",
     } as OtoRecord;
     (vb.getOtoRecord as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockOtoRecord
+      mockOtoRecord,
     );
     phonemizer.applyOto(notes[0], vb);
     expect(vb.getOtoRecord).toHaveBeenCalledWith("あ", 60, "");
@@ -109,7 +110,7 @@ describe("JPCVorVCVPhonemizer", () => {
       filename: "file.wav",
     } as OtoRecord;
     (vb.getOtoRecord as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockOtoRecord
+      mockOtoRecord,
     );
     phonemizer.applyOto(notes[0], vb);
     expect(vb.getOtoRecord).toHaveBeenCalledWith("?息", 60, "");
@@ -126,7 +127,7 @@ describe("JPCVorVCVPhonemizer", () => {
       filename: "file.wav",
     } as OtoRecord;
     (vb.getOtoRecord as ReturnType<typeof vi.fn>).mockReturnValue(
-      mockOtoRecord
+      mockOtoRecord,
     );
     phonemizer.applyOto(notes[0], vb);
     expect(vb.getOtoRecord).toHaveBeenCalledWith("- あA4", 60, "");
@@ -334,5 +335,170 @@ describe("JPCVorVCVPhonemizer", () => {
     expect(vb.getOtoRecord).toHaveBeenNthCalledWith(4, "?あ", 60, "");
     expect(vb.getOtoRecord).toHaveBeenNthCalledWith(5, "?test/あA4", 60, "");
     expect(notes[0].atAlias).toBe("test/あA4");
+  });
+
+  it("applyOto:空文字の歌詞は原音設定を検索せず、原音なし(R)として扱う", () => {
+    const notes = createTestNotes([""]);
+    phonemizer.applyOto(notes[0], vb);
+    expect(vb.getOtoRecord).not.toHaveBeenCalled();
+    expect(notes[0].oto).toBeUndefined();
+    expect(notes[0].atAlias).toBe("R");
+  });
+
+  it("applyOto:直前のノートの母音(a,i,u,e,o,n)を使って連続音を検索する", () => {
+    const cases: Array<[string, string]> = [
+      ["あ", "a"],
+      ["い", "i"],
+      ["う", "u"],
+      ["え", "e"],
+      ["お", "o"],
+      ["ん", "n"],
+    ];
+    cases.forEach(([prevLyric, vowel]) => {
+      const notes = createTestNotes([prevLyric, "か"]);
+      const vcvVb = {
+        getOtoRecord: vi.fn((alias: string) =>
+          alias === `${vowel} か`
+            ? ({
+                alias,
+                pre: 100,
+                overlap: 50,
+                dirpath: "",
+                filename: "ka.wav",
+              } as OtoRecord)
+            : null,
+        ),
+      } as unknown as BaseVoiceBank;
+      phonemizer.applyOto(notes[1], vcvVb);
+      expect(notes[1].atAlias).toBe(`${vowel} か`);
+    });
+  });
+
+  describe("・を含む歌詞", () => {
+    it("「・あ」は「・あ」をCV要素として検索し、最後の音素はaとなる", () => {
+      const notes = createTestNotes(["・あ"]);
+      (vb.getOtoRecord as ReturnType<typeof vi.fn>).mockImplementation(
+        (alias: string) =>
+          alias === "・あ"
+            ? ({
+                alias: "・あ",
+                pre: 100,
+                overlap: 50,
+                dirpath: "",
+                filename: "q_a.wav",
+              } as OtoRecord)
+            : null,
+      );
+      phonemizer.applyOto(notes[0], vb);
+      expect(notes[0].atAlias).toBe("・あ");
+      // ・を除いた「あ」で検索してはいけない
+      expect(vb.getOtoRecord).not.toHaveBeenCalledWith("あ", 60, "");
+      expect(vb.getOtoRecord).not.toHaveBeenCalledWith("- あ", 60, "");
+      expect(phonemizer.getLastPhoneme(notes[0])).toBe("a");
+    });
+  });
+
+  describe("エンベロープ", () => {
+    const rec = (alias: string, pre: number, overlap: number) => ({
+      alias,
+      pre,
+      overlap,
+      offset: 0,
+      velocity: 100,
+      blank: 0,
+      dirpath: "",
+      filename: alias.replace(/ /g, "_") + ".wav",
+    });
+    const makeVb = (records: Array<ReturnType<typeof rec>>) => {
+      const map = new Map(records.map((r) => [r.alias, r]));
+      return {
+        getOtoRecord: vi.fn((alias: string) => map.get(alias) ?? null),
+      } as unknown as BaseVoiceBank;
+    };
+    /** 長さを設定し、前から順にapplyOtoする */
+    const setup = (vbToUse: BaseVoiceBank, lyrics: string[]): Note[] => {
+      const notes = createTestNotes(lyrics);
+      notes.forEach((n) => {
+        n.length = 480;
+      });
+      notes.forEach((n) => n.applyOto(vbToUse));
+      return notes;
+    };
+
+    it("autoFitParamはノートのエンベロープを書き換えない(永続化しない)", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 25)]);
+      const [a, i] = setup(vb2, ["あ", "い"]);
+      expect(i.atOverlap).toBe(25);
+      expect(a.envelope).toBeUndefined();
+      expect(i.envelope).toBeUndefined();
+    });
+
+    it("オーバーラップが20ms以上の場合、レンダリング時にだけクロスフェードを反映する", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 25)]);
+      const [a, i] = setup(vb2, ["あ", "い"]);
+      const defaultEnvelopeBefore = JSON.stringify(defaultNote.envelope);
+
+      const first = phonemizer.getRequestParam(vb2, a, "", defaultNote);
+      const second = phonemizer.getRequestParam(vb2, i, "", defaultNote);
+
+      // 後方ノートのオーバーラップをフェードアウトに、自ノートのオーバーラップをフェードインに使う
+      expect(first[0].append.envelope.point).toEqual([0, 5, 25, 0]);
+      expect(first[0].append.envelope.value).toEqual([0, 100, 100, 0]);
+      expect(second[0].append.envelope.point).toEqual([0, 25, 35]);
+      expect(second[0].append.envelope.value).toEqual([0, 100, 100, 0]);
+      // ノートとデフォルト値のエンベロープは変更されない
+      expect(a.envelope).toBeUndefined();
+      expect(i.envelope).toBeUndefined();
+      expect(JSON.stringify(defaultNote.envelope)).toBe(defaultEnvelopeBefore);
+    });
+
+    it("オーバーラップが20ms未満の場合、クロスフェードしない", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 10)]);
+      const [a, i] = setup(vb2, ["あ", "い"]);
+      const first = phonemizer.getRequestParam(vb2, a, "", defaultNote);
+      const second = phonemizer.getRequestParam(vb2, i, "", defaultNote);
+      expect(first[0].append.envelope.point).toEqual([0, 5, 35]);
+      expect(second[0].append.envelope.point).toEqual([0, 5, 35]);
+    });
+
+    it("休符(R)に隔てられている場合、クロスフェードしない", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 25)]);
+      const [a, r, i] = setup(vb2, ["あ", "R", "い"]);
+      // Rの後ろのノートのフェードインと、Rの前のノートのフェードアウトはデフォルトのまま
+      const first = phonemizer.getRequestParam(vb2, a, "", defaultNote);
+      const third = phonemizer.getRequestParam(vb2, i, "", defaultNote);
+      expect(first[0].append.envelope.point).toEqual([0, 5, 35]);
+      expect(third[0].append.envelope.point).toEqual([0, 5, 35]);
+      expect(r.envelope).toBeUndefined();
+    });
+
+    it("ノートのUST由来のエンベロープはクロスフェードで上書きされる部分以外を保つ。結果はコピーでありノートを変更しない", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 25)]);
+      const [a, i] = setup(vb2, ["あ", "い"]);
+      i.setEnvelope({ point: [0, 12, 40], value: [0, 80, 90, 0] });
+      const second = phonemizer.getRequestParam(vb2, i, "", defaultNote);
+      // フェードイン(p1,p2,v1,v2)はクロスフェードで上書きされ、末尾(p3,v3)はUSTの値が残る
+      expect(second[0].append.envelope.point).toEqual([0, 25, 40]);
+      expect(second[0].append.envelope.value).toEqual([0, 100, 90, 0]);
+      expect(second[0].append.envelope).not.toBe(i.envelope);
+      expect(i.envelope.point).toEqual([0, 12, 40]);
+      expect(i.envelope.value).toEqual([0, 80, 90, 0]);
+      expect(a.envelope).toBeUndefined();
+    });
+
+    it("後方ノートのオーバーラップが変わると、フェードアウトも最新の値になり、古い値が残らない", () => {
+      const vb2 = makeVb([rec("あ", 80, 40), rec("い", 60, 25)]);
+      const [a, i] = setup(vb2, ["あ", "い"]);
+      expect(
+        phonemizer.getRequestParam(vb2, a, "", defaultNote)[0].append.envelope
+          .point,
+      ).toEqual([0, 5, 25, 0]);
+      i.otoOverlap = 10;
+      expect(
+        phonemizer.getRequestParam(vb2, a, "", defaultNote)[0].append.envelope
+          .point,
+      ).toEqual([0, 5, 35]);
+      expect(a.envelope).toBeUndefined();
+    });
   });
 });
