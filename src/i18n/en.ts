@@ -81,6 +81,7 @@ export const translationEn = {
       "The workers used on this site do not collect any privacy-related data.",
     history: "Release Note",
     changelog: [
+      "2026/12/06\r\n[Fix] Fixed an issue where the piano roll display and related views were inconsistent across the CVVC-compatible automatic lyric conversion features.",
       "2026/12/05\r\n[Fix] Fixed an issue where all automatic lyric conversion features overwrote the UST envelope when enabled.\r\n[Fix] Overhauled the CVVC-related automatic lyric conversion features.",
       "2026/11/29\r\n[Fix] Fixed an issue where the w flag did not behave as expected.",
       "2026/11/25\r\n[Added] Added Fave as a synthesis engine.\r\n[Added] Added an engine switching feature to the footer menu.",
