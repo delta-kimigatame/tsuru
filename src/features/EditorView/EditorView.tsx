@@ -252,12 +252,13 @@ export const EditorView: React.FC<{
       requests.forEach((request, i) => {
         if (request.resamp === undefined) return;
         const key = resampCache.createKey(request.resamp);
-        if (!resampCache.checkKey(n.index, key)) {
+        /** CVVCではノートと要素が1対1にならないため、キャッシュはノート番号ではなくキャッシュ番号で管理する */
+        if (!resampCache.checkKey(cacheIndex[i], key)) {
           LOG.debug(
             `キャッシュ生成のために、既存のタスクのキャンセル。index:${n.index}`,
             "EditorView",
           );
-          synthesisWorker.clearTask(n.index);
+          synthesisWorker.clearTask(cacheIndex[i]);
           LOG.debug(
             `キャッシュ生成開始。index:${n.index}。i:${i}`,
             "EditorView",
