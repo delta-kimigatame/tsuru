@@ -9,6 +9,12 @@ import { Note } from "../Note";
 import { BaseVoiceBank } from "../VoiceBanks/BaseVoiceBank";
 
 const reg = /^([^ぁ-んァ-ヶ・]*)(・?[ぁ-んァ-ヶ]+)([^ ]*)$/;
+/** `a か`のように、前置要素(母音・語頭・撥音)と空白のあとにかなが続く明示的な連続音の歌詞、および`* あ`のような母音結合の歌詞。先頭の?(prefix.map無効)を許す */
+const explicitVcvReg = /^\??[-aiueonN*] [ぁ-んァ-ヶ・]/;
+/** `a k`のように、前置要素と空白のあとに子音が続く明示的なVCの歌詞。先頭の?(prefix.map無効)を許す */
+const explicitVcReg = /^\??[-aiueonN*] ([^ぁ-んァ-ヶ・\s]+)$/;
+/** VCで終わるノートの直後のノートが、直前の音素として受け取る値。VCは子音で終わるため連続音ではなく単独音として解決する */
+const AFTER_VC_PHONEME = "(VC)";
 const vowelA =
   /[あかさたなはまやらわがざだばぱぁゃゎアカサタナハマヤラワガザダバパァャヮ]$/;
 const vowelI =
@@ -52,6 +58,14 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
     if (lyric.includes("!")) {
       return vb.getOtoRecord(lyric.replace("!", ""), notenum, voiceColor);
     }
+    /**
+     * 歌詞に明示された連続音(a か)や母音結合(* あ)は、有効なエイリアスであれば直前の音素に関わらずそのまま尊重する。
+     * 見つからない場合は、従来どおり自動変換にフォールバックする。
+     */
+    if (explicitVcvReg.test(lyric)) {
+      const explicitRecord = vb.getOtoRecord(lyric, notenum, voiceColor);
+      if (explicitRecord) return explicitRecord;
+    }
     /** 入力されている歌詞からCV部分を抽出する。CV部分はmatch[2]に格納されるはず */
     const match = reg.exec(lyric);
     if (!match) return vb.getOtoRecord(lyric, notenum, voiceColor);
@@ -59,25 +73,31 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
     const suffixPart = match[3];
     /** prefix.map無効フラグはmatch[2]に含まれてないため、別途含まれているか確認しておく*/
     const noPrefixMap: boolean = lyric.includes("?");
+    /** 直前がVCの場合、VCは子音で終わるため連続音や母音結合は検索せず、単独音として解決する */
+    const afterVc = prevPhoneme === AFTER_VC_PHONEME;
 
     /** suffix付き連続音のエイリアスの有無をチェックし、非nullならその値を返す */
-    const withSuffixVCVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart + suffixPart,
-      notenum,
-      voiceColor,
-    );
+    const withSuffixVCVRecord = afterVc
+      ? null
+      : vb.getOtoRecord(
+          (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart + suffixPart,
+          notenum,
+          voiceColor,
+        );
     if (withSuffixVCVRecord) return withSuffixVCVRecord;
 
     /** 連続音エイリアスの有無をチェックし、非nullならその値を返す */
-    const VCVRecord = vb.getOtoRecord(
-      (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart,
-      notenum,
-      voiceColor,
-    );
+    const VCVRecord = afterVc
+      ? null
+      : vb.getOtoRecord(
+          (noPrefixMap ? "?" : "") + prevPhoneme + " " + cvPart,
+          notenum,
+          voiceColor,
+        );
     if (VCVRecord) return VCVRecord;
 
     /** フレーズの先頭ノートではない場合、母音結合エイリアスの有無をチェックする */
-    if (prevPhoneme !== "-") {
+    if (prevPhoneme !== "-" && !afterVc) {
       const withSuffixAutoConnectCVRecord = vb.getOtoRecord(
         (noPrefixMap ? "?" : "") + "* " + cvPart + suffixPart,
         notenum,
@@ -199,7 +219,12 @@ export class JPCVorVCVPhonemizer extends BasePhonemizer {
 
   protected _getLastPhoneme(note: Note | undefined, vb: BaseVoiceBank): string {
     if (!note) return "-";
-    const match = reg.exec(this.normalizeLyric(note.lyric));
+    const lyric = this.normalizeLyric(note.lyric);
+    /** VCは子音で終わる。語尾の消音(a R)は語頭、それ以外は後続ノートを単独音として扱うための値を返す */
+    if (explicitVcReg.test(lyric)) {
+      return explicitVcReg.exec(lyric)[1] === "R" ? "-" : AFTER_VC_PHONEME;
+    }
+    const match = reg.exec(lyric);
     if (!match) return "-";
     else if (vowelA.test(match[2])) return "a";
     else if (vowelI.test(match[2])) return "i";

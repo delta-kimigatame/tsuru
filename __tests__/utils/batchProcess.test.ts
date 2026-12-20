@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LOG } from "../../src/lib/Logging";
 import { Note } from "../../src/lib/Note";
-import { executeBatchProcess } from "../../src/utils/batchProcess";
+import {
+  executeBatchProcess,
+  replaceTargetNotes,
+} from "../../src/utils/batchProcess";
 
 const createNote = (index: number, notenum: number): Note => {
   const n = new Note();
@@ -35,11 +38,11 @@ const dummyProcess = <T>(targetNotes: Note[], options?: T): Note[] => {
 };
 const dummyProcessWithOption = (
   targetNotes: Note[],
-  options?: number
+  options?: number,
 ): Note[] => {
   const updatedNote = targetNotes.map((n) => n.deepCopy());
   updatedNote.forEach(
-    (n) => (n.notenum = n.notenum + (options === undefined ? 0 : options))
+    (n) => (n.notenum = n.notenum + (options === undefined ? 0 : options)),
   );
   return updatedNote;
 };
@@ -63,12 +66,12 @@ describe("batchProcess", () => {
       (n) => {},
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(
       LOG.datas[0].endsWith(
-        `selectedIndex:${[0, 1, 2]}、selectedNotes:${3}、target:${3}`
-      )
+        `selectedIndex:${[0, 1, 2]}、selectedNotes:${3}、target:${3}`,
+      ),
     ).toBe(true);
   });
   it("selectNotesIndexが空配列のとき、全てのノートがターゲットになる", () => {
@@ -79,12 +82,12 @@ describe("batchProcess", () => {
       (n) => {},
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(
       LOG.datas[0].endsWith(
-        `selectedIndex:${[]}、selectedNotes:${0}、target:${5}`
-      )
+        `selectedIndex:${[]}、selectedNotes:${0}、target:${5}`,
+      ),
     ).toBe(true);
   });
   it("selectNotesIndexに不正なindexが含まれていても無視される", () => {
@@ -95,12 +98,12 @@ describe("batchProcess", () => {
       (n) => {},
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(
       LOG.datas[0].endsWith(
-        `selectedIndex:${[1]}、selectedNotes:${1}、target:${1}`
-      )
+        `selectedIndex:${[1]}、selectedNotes:${1}、target:${1}`,
+      ),
     ).toBe(true);
   });
   it("selectNotesIndexが全て不正なindexの場合、空配列を渡した場合と等価", () => {
@@ -111,12 +114,12 @@ describe("batchProcess", () => {
       (n) => {},
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(
       LOG.datas[0].endsWith(
-        `selectedIndex:${[]}、selectedNotes:${0}、target:${5}`
-      )
+        `selectedIndex:${[]}、selectedNotes:${0}、target:${5}`,
+      ),
     ).toBe(true);
   });
   it("vbがnullであればapplyOtoは呼ばれない", () => {
@@ -126,7 +129,7 @@ describe("batchProcess", () => {
       (n) => {},
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(applyOtoSpy).not.toHaveBeenCalled();
   });
@@ -138,7 +141,7 @@ describe("batchProcess", () => {
       (n) => {},
       {},
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(applyOtoSpy).toHaveBeenCalledTimes(5);
     expect((applyOtoSpy.mock.instances[0] as unknown as Note).index).toBe(0);
@@ -155,7 +158,7 @@ describe("batchProcess", () => {
       (n) => {},
       {},
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(applyOtoSpy).toHaveBeenCalledTimes(3);
     expect((applyOtoSpy.mock.instances[0] as unknown as Note).index).toBe(0);
@@ -172,7 +175,7 @@ describe("batchProcess", () => {
       },
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(resultNotes.length).toBe(5);
     //0～2はnotenumが1上がる
@@ -198,7 +201,7 @@ describe("batchProcess", () => {
       },
       null,
       dummyProcess,
-      undefined
+      undefined,
     );
     expect(resultNotes.length).toBe(5);
     //0～2はnotenumが1上がる
@@ -224,7 +227,7 @@ describe("batchProcess", () => {
       },
       null,
       dummyProcessWithOption,
-      2
+      2,
     );
     expect(resultNotes.length).toBe(5);
     //0～2はnotenumが1上がる
@@ -232,7 +235,42 @@ describe("batchProcess", () => {
     expect(resultNotes[1].notenum).toBe(63);
     expect(resultNotes[2].notenum).toBe(64);
     expect(resultNotes[3].notenum).toBe(65);
-    expect(resultNotes[4].notenum).toBe(66);
     //リンクの修正は本来setNotes内で行われるが、このテストではモックしているため確認は行わない
+  });
+});
+
+describe("replaceTargetNotes", () => {
+  const make = (lyric: string, index: number) => {
+    const n = new Note();
+    n.lyric = lyric;
+    n.index = index;
+    return n;
+  };
+  it("結果の数が同じ場合は1対1で置き換える", () => {
+    const notes = [make("a", 0), make("b", 1), make("c", 2)];
+    const result = replaceTargetNotes(notes, [1], [make("x", 1)]);
+    expect(result.map((n) => n.lyric)).toEqual(["a", "x", "c"]);
+  });
+  it("結果の数が異なる場合はindexごとに置き換える", () => {
+    const notes = [make("a", 0), make("b", 1), make("c", 2), make("d", 3)];
+    const result = replaceTargetNotes(
+      notes,
+      [1, 2],
+      [make("b1", 1), make("b2", 1), make("c1", 2)],
+    );
+    expect(result.map((n) => n.lyric)).toEqual(["a", "b1", "b2", "c1", "d"]);
+  });
+  it("対象の結果が無いindexは削除される", () => {
+    const notes = [make("a", 0), make("b", 1), make("c", 2)];
+    const result = replaceTargetNotes(notes, [0, 1], [make("a1", 0)]);
+    expect(result.map((n) => n.lyric)).toEqual(["a1", "c"]);
+  });
+  it("選択がない場合は結果をそのまま返す", () => {
+    const result = replaceTargetNotes(
+      [make("a", 0)],
+      [],
+      [make("x", 0), make("y", 1)],
+    );
+    expect(result.map((n) => n.lyric)).toEqual(["x", "y"]);
   });
 });

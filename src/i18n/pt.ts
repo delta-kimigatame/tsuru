@@ -942,6 +942,9 @@ export const translationPt = {
       title: "Alterar Letras em Lote",
       lyricsValue: "Letra",
     },
+    applyPhonemizerBatchProcess: {
+      title: "Aplicar conversão automática de letras",
+    },
     lyricTorestBatchProcess: {
       title: "Converter letras em pausas",
     },

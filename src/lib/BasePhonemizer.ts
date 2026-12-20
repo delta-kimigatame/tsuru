@@ -4,6 +4,39 @@ import { Note } from "./Note";
 import { BaseVoiceBank } from "./VoiceBanks/BaseVoiceBank";
 
 /**
+ * decomposeで新しく作るノートに設定できる入力値。
+ * Noteの公開setterで設定できる値に限る。指定しなかった値は設定しない。
+ */
+export interface DecomposeOverrides {
+  notenum?: number;
+  voiceColor?: string;
+  flags?: string;
+  intensity?: number;
+  modulation?: number;
+  velocity?: number;
+  preutter?: number;
+  overlap?: number;
+  stp?: number;
+  envelope?: { point: Array<number>; value: Array<number> };
+}
+
+/**
+ * ノートを分割した結果の1区間。
+ */
+export interface DecomposeSegment {
+  /** 区間の長さ(ms)。すべての区間の合計はノートの長さ(msLength)と一致させる */
+  ms: number;
+  /** 区間のノートの歌詞 */
+  lyric: string;
+  /**
+   * 区間のノートへ設定する入力値。
+   * 先頭の区間は元のノートのパラメータを引き継ぎ、これで上書きする。
+   * それ以外の区間は、これで指定した値以外は未設定となる。
+   */
+  overrides?: DecomposeOverrides;
+}
+
+/**
  * phonemizerを作成するための抽象クラス
  *
  * このプロジェクトを継承した個別の処理はsrc/lib/Phonemizer[名前].tsに保存されることが期待されます。
@@ -29,7 +62,7 @@ export abstract class BasePhonemizer {
     vb: BaseVoiceBank,
     note: Note,
     flags: string,
-    defaultValue: defaultParam
+    defaultValue: defaultParam,
   ): {
     resamp: ResampRequest | undefined;
     append: AppendRequestBase;
@@ -76,7 +109,7 @@ export abstract class BasePhonemizer {
     vb: BaseVoiceBank,
     note: Note,
     flags: string,
-    defaultValue: defaultParam
+    defaultValue: defaultParam,
   ): {
     resamp: ResampRequest | undefined;
     append: AppendRequestBase;
@@ -123,5 +156,60 @@ export abstract class BasePhonemizer {
 
   public getNotesCount(vb: BaseVoiceBank, note: Note): number {
     return this._getNotesCount(vb, note);
+  }
+
+  /**
+   * 歌詞自動変換の結果を歌詞に書き出す(歌詞自動変換を適用する)際の、歌詞の候補を優先順に返す。
+   * 呼び出し側は、先頭から順に「どの文脈でも同じ原音設定に解決されるか」を検証し、最初に通った候補を採用する。
+   * どれも通らなければ元の歌詞を保つため、先頭は常に元の歌詞とする。
+   * 歌詞の文法(!や?などの記法)を知っているphonemizerは、このメソッドを上書きして候補を追加できる。
+   * @param note 対象のノート。applyOto済みで、note.otoが現在の文脈における解決結果であること
+   * @param vb UTAU音源
+   * @returns 歌詞の候補。重複しない
+   */
+  public getBakeLyricCandidates(note: Note, vb: BaseVoiceBank): string[] {
+    const candidates: string[] = [note.lyric];
+    const oto = note.oto;
+    if (oto) {
+      const alias = oto.alias !== "" ? oto.alias : note.lyric;
+      const prefixMap =
+        typeof vb.getPrefixMap === "function"
+          ? vb.getPrefixMap(
+              note.notenum,
+              note.voiceColor ? note.voiceColor : "",
+            )
+          : { prefix: "", suffix: "" };
+      /** prefix.mapは音高とボイスカラーに追従する層なので、適用済みのprefix/suffixを除いたエイリアスを優先する */
+      if (
+        (prefixMap.prefix !== "" || prefixMap.suffix !== "") &&
+        alias.length > prefixMap.prefix.length + prefixMap.suffix.length &&
+        alias.startsWith(prefixMap.prefix) &&
+        alias.endsWith(prefixMap.suffix)
+      ) {
+        candidates.push(
+          alias.slice(
+            prefixMap.prefix.length,
+            alias.length - prefixMap.suffix.length,
+          ),
+        );
+      }
+      candidates.push(alias, `?${alias}`);
+    }
+    return Array.from(new Set(candidates));
+  }
+
+  /**
+   * ノートを、このphonemizerが合成時に内部で分割して扱う区間に分解する(歌詞自動変換を適用する際に使う)。
+   * 分割しない場合はnullを返す。区間ごとの長さ・歌詞・新規ノートの入力値だけを宣言し、
+   * tickへの配分、ピッチやビブラートの引き継ぎ、結果の検証は呼び出し側が行う。
+   *
+   * 契約: 返した区間をそのまま実ノートとして並べたとき、同じphonemizerのgetRequestParamが、
+   * 分割前のノートと(許容差内で)同じ結果を返すこと。満たせない場合は呼び出し側の検証で分割が取り消される。
+   * @param note 対象のノート。applyOto済みであること
+   * @param vb UTAU音源
+   * @returns 区間の配列。分割しない場合はnull
+   */
+  public decompose(note: Note, vb: BaseVoiceBank): DecomposeSegment[] | null {
+    return null;
   }
 }

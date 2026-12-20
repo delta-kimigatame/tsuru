@@ -166,9 +166,17 @@ describe("JPAutoPhonemizer", () => {
       expect(consonant?.crossfade).toBe(true);
     });
 
-    it("VCV入力の場合はnullを返す", () => {
+    it("歌詞がVCV形式でも、変換後のエイリアスがVCVでなければ子音を返す", () => {
       const note = createTestNote("a か");
-      const consonant = phonemizer.getNextConsonant(note);
+      const consonant = phonemizer.getNextConsonant(note, null);
+      expect(consonant?.consonant).toBe("k");
+    });
+
+    it("歌詞がVCV形式で、実在するVCVに変換される場合はnullを返す", () => {
+      const note = createTestNote("a か");
+      const consonant = phonemizer.getNextConsonant(note, {
+        alias: "a か",
+      } as never);
       expect(consonant).toBeNull();
     });
 
@@ -890,8 +898,12 @@ describe("JPAutoPhonemizer", () => {
       expect(phonemizer.getLastPhoneme(note)).toBe("a");
     });
 
-    it("母音eに続く連続音はVCVとして判定される", () => {
-      expect(phonemizer.getNextConsonant(createTestNote("e か"))).toBeNull();
+    it("母音eに続く連続音は、実在するVCVに解決される場合だけVCVとして判定される", () => {
+      const note = createTestNote("e か");
+      expect(phonemizer.getNextConsonant(note, null)?.consonant).toBe("k");
+      expect(
+        phonemizer.getNextConsonant(note, { alias: "e か" } as never),
+      ).toBeNull();
     });
 
     it("!付きのノートは子音を返さない(直前へのVC挿入を拑止する)", () => {
@@ -1221,6 +1233,65 @@ describe("JPAutoPhonemizer", () => {
       expect(second[0].append.envelope.point[1]).toBe(25);
       expect(a.envelope).toBeUndefined();
       expect(i.envelope).toBeUndefined();
+    });
+
+    describe("明示的なVCVとVC", () => {
+      it("明示的なVCV(a か)は、実際の先行音素が違っても有効なら尊重される", () => {
+        const vb2 = makeVb([
+          rec("い", 80, 40),
+          rec("か", 60, 10),
+          rec("a か", 65, 20),
+        ]);
+        const [, ka] = setup(vb2, createTestNote("い"), createTestNote("a か"));
+        expect(ka.oto?.alias).toBe("a か");
+      });
+
+      it("明示的なVCVの原音設定がない場合は通常の解決(CV)にフォールバックする", () => {
+        const vb2 = makeVb([rec("い", 80, 40), rec("か", 60, 10)]);
+        const [, ka] = setup(vb2, createTestNote("い"), createTestNote("a か"));
+        expect(ka.oto?.alias).toBe("か");
+      });
+
+      it("存在しないVCVを歌詞に指定した場合は保護されず、VCが挿入される", () => {
+        const vb2 = makeVb(baseRecords());
+        const [a] = setup(vb2, createTestNote("あ"), createTestNote("a か"));
+        const plan = phonemizer.planVC(a, vb2);
+        expect(plan?.mode).toBe("insert");
+        expect(plan?.record.alias).toBe("a k");
+        expect(phonemizer.getNotesCount(vb2, a)).toBe(2);
+      });
+
+      it("存在するVCVを歌詞に指定した場合は保護され、VCが挿入されない", () => {
+        const vb2 = makeVb([...baseRecords(), rec("a か", 90, 45, 100)]);
+        const [a, ka] = setup(
+          vb2,
+          createTestNote("あ"),
+          createTestNote("a か"),
+        );
+        expect(ka.oto?.alias).toBe("a か");
+        expect(phonemizer.planVC(a, vb2)).toBeNull();
+      });
+
+      it("明示的なVCノートの後ろでは、CVはVCV化されずCVのまま解決される", () => {
+        const vb2 = makeVb([
+          rec("あ", 80, 40),
+          rec("か", 60, 10),
+          rec("a k", 70, 30, 60),
+          rec("a か", 65, 20),
+        ]);
+        const [a, vc, ka] = setup(
+          vb2,
+          createTestNote("あ"),
+          createTestNote("a k", 60, 120, 60),
+          createTestNote("か"),
+        );
+        expect(ka.oto?.alias).toBe("か");
+        // 明示したVCがある場合、先行ノートにVCを重ねて挿入しない
+        expect(phonemizer.planVC(a, vb2)).toBeNull();
+        expect(phonemizer.getNotesCount(vb2, a)).toBe(1);
+        // VCノート自身はVCを挿入しない
+        expect(phonemizer.planVC(vc, vb2)).toBeNull();
+      });
     });
 
     describe("休符", () => {

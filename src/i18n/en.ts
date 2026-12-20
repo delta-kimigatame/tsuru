@@ -917,6 +917,9 @@ export const translationEn = {
       title: "Batch Change Lyrics",
       lyricsValue: "Lyrics",
     },
+    applyPhonemizerBatchProcess: {
+      title: "Apply lyric auto-conversion",
+    },
     lyricTorestBatchProcess: {
       title: "Convert Lyrics to Rest",
     },

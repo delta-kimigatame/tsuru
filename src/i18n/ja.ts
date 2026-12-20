@@ -941,6 +941,9 @@ export const translationJa = {
       title: "歌詞一括変更",
       lyricsValue: "歌詞",
     },
+    applyPhonemizerBatchProcess: {
+      title: "歌詞自動変換を適用する",
+    },
     lyricTorestBatchProcess: {
       title: "歌詞を休符にする",
     },

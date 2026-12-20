@@ -904,6 +904,9 @@ export const translationZh = {
       title: "批量更改歌词",
       lyricsValue: "歌词",
     },
+    applyPhonemizerBatchProcess: {
+      title: "应用歌词自动转换",
+    },
     lyricTorestBatchProcess: {
       title: "将歌词转换为休止符",
     },

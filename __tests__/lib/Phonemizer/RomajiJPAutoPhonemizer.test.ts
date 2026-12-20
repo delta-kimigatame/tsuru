@@ -106,7 +106,11 @@ describe("RomajiJPAutoPhonemizer", () => {
 
     it("JPAutoPhonemizerと同じ判定をする(!、VCV、・)", () => {
       expect(romaji.getNextConsonant(createTestNote("!か"))).toBeNull();
-      expect(romaji.getNextConsonant(createTestNote("e か"))).toBeNull();
+      expect(
+        romaji.getNextConsonant(createTestNote("e か"), {
+          alias: "e か",
+        } as never),
+      ).toBeNull();
       expect(romaji.getNextConsonant(createTestNote("・あ"))?.consonant).toBe(
         "・",
       );
