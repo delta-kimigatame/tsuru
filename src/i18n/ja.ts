@@ -243,6 +243,23 @@ export const translationJa = {
           },
         ],
       },
+      {
+        title: "UTAU好きが集まるSNS UTAskey 新規登録受付中！",
+        about: "UTAU好きが集まるSNS UTAskeyが新規登録受付中です。",
+        startDatetime: "2026/12/4 5：45",
+        endDatetime: "",
+        regulations: [
+          "UTAskeyはUTAU好きのためのmisskeyサーバーです。",
+          "「UTAU好き」「ボカロ好き」「声好き」「調声好き」「イラスト好き」みんな集まれ！",
+          "UTAskeyはきみがためtoolsとは関係ありません",
+        ],
+        links: [
+          {
+            label: "UTAskey",
+            href: "https://utaskey.net/",
+          },
+        ],
+      },
     ],
     linkTitle: "リンク",
     linkSynthesis: "本体ソフトウェア",

@@ -221,6 +221,24 @@ export const translationEn = {
         ],
       },
       {},
+      {
+        title: "UTAU Fan SNS UTAskey: Now Open for Sign-ups!",
+        about:
+          "UTAskey, an SNS for UTAU fans, is now accepting new registrations.",
+        startDatetime: "Dec 4, 2026 5:45",
+        endDatetime: "",
+        regulations: [
+          "UTAskey is a Misskey server for UTAU fans.",
+          "Fans of UTAU, Vocaloid, voices, voice tuning, and illustration are all welcome!",
+          "UTAskey is not affiliated with Kimigatame tools.",
+        ],
+        links: [
+          {
+            label: "UTAskey",
+            href: "https://utaskey.net/",
+          },
+        ],
+      },
     ],
     linkTitle: "Links",
     linkSynthesis: "Core synthesis software",

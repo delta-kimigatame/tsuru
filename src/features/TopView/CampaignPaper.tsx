@@ -9,7 +9,7 @@ import { BasePaper } from "../../components/common/BasePaper";
 import { LOG } from "../../lib/Logging";
 
 /** 表示するキャンペーンのインデックス */
-const campaignIndex = 2;
+const campaignIndex = 3;
 
 type CampaignLink = {
   label: string;
@@ -37,6 +37,9 @@ export const CampaignPaper: React.FC = () => {
     ? campaign.regulations
     : [];
   const links = Array.isArray(campaign.links) ? campaign.links : [];
+  const datetimeText = [campaign.startDatetime, campaign.endDatetime]
+    .filter((value) => value)
+    .join(" - ");
   const eventTag = campaign.eventTag ?? "";
   const tagLabel = eventTag
     ? eventTag.startsWith("#")
@@ -99,9 +102,11 @@ export const CampaignPaper: React.FC = () => {
         <Typography variant="h5" sx={{ fontWeight: 700 }}>
           {campaign.title}
         </Typography>
-        <Typography variant="caption" sx={{ opacity: 0.9 }}>
-          {campaign.startDatetime} - {campaign.endDatetime}
-        </Typography>
+        {datetimeText && (
+          <Typography variant="caption" sx={{ opacity: 0.9 }}>
+            {datetimeText}
+          </Typography>
+        )}
         {eventTag && (
           <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
             {tagLabel}
@@ -113,11 +118,15 @@ export const CampaignPaper: React.FC = () => {
           <Box sx={{ m: 1, p: 1 }}>
             <Typography variant="body2">{campaign.about}</Typography>
             <Divider sx={{ my: 1 }} />
-            <Typography variant="h6">{t(`top.campaign.datetime`)}</Typography>
-            <Typography variant="body2">
-              {campaign.startDatetime} - {campaign.endDatetime}
-            </Typography>
-            <Divider sx={{ my: 1 }} />
+            {datetimeText && (
+              <>
+                <Typography variant="h6">
+                  {t(`top.campaign.datetime`)}
+                </Typography>
+                <Typography variant="body2">{datetimeText}</Typography>
+                <Divider sx={{ my: 1 }} />
+              </>
+            )}
             {eventTag && (
               <>
                 <Typography variant="h6">

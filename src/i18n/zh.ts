@@ -217,6 +217,23 @@ export const translationZh = {
         ],
       },
       {},
+      {
+        title: "UTAU爱好者的SNS UTAskey 现已开放注册！",
+        about: "面向UTAU爱好者的SNS UTAskey 现已开放新用户注册。",
+        startDatetime: "2026年12月4日 5：45",
+        endDatetime: "",
+        regulations: [
+          "UTAskey是为UTAU爱好者打造的Misskey服务器。",
+          "喜欢UTAU、喜欢虚拟歌手、喜欢声音、喜欢调教、喜欢插画的朋友们，欢迎大家加入！",
+          "UTAskey与きみがため tools没有关系。",
+        ],
+        links: [
+          {
+            label: "UTAskey",
+            href: "https://utaskey.net/",
+          },
+        ],
+      },
     ],
     linkTitle: "链接",
     linkSynthesis: "主程序",

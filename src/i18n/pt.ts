@@ -224,6 +224,25 @@ export const translationPt = {
         ],
       },
       {},
+      {
+        title:
+          "UTAskey, a rede social para fãs de UTAU, está com inscrições abertas!",
+        about:
+          "O UTAskey, uma rede social para fãs de UTAU, está aceitando novos cadastros.",
+        startDatetime: "04/12/2026 5:45",
+        endDatetime: "",
+        regulations: [
+          "O UTAskey é um servidor Misskey para fãs de UTAU.",
+          "Fãs de UTAU, Vocaloid, vozes, ajuste de voz e ilustração, venham todos!",
+          "O UTAskey não tem relação com as Kimigatame tools.",
+        ],
+        links: [
+          {
+            label: "UTAskey",
+            href: "https://utaskey.net/",
+          },
+        ],
+      },
     ],
     linkTitle: "Links",
     linkSynthesis: "Software principal",
