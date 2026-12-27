@@ -48,11 +48,11 @@ export const CampaignPaper: React.FC = () => {
     : "";
 
   React.useEffect(() => {
-    if (!isOpen || !eventTag) {
+    if (!isOpen) {
       return;
     }
     LOG.gtag("campaign", {
-      tag: eventTag,
+      eventTag: eventTag || `campaignIndex_${campaignIndex}`,
     });
   }, [isOpen, eventTag]);
 
@@ -84,8 +84,9 @@ export const CampaignPaper: React.FC = () => {
           flexDirection: "column",
           justifyContent: "center",
           gap: 0.5,
-          color: theme.palette.primary.contrastText,
-          background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
+          // テーマ色だと広告と認識されにくいため、テーマに依存しない目を引く配色にする
+          color: "#fff",
+          background: "linear-gradient(135deg, #ff6d00, #e91e63)",
           boxShadow: 2,
           cursor: "pointer",
           transition: "transform 0.2s ease, box-shadow 0.2s ease",

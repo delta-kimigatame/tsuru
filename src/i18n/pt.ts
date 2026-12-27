@@ -83,6 +83,7 @@ export const translationPt = {
       "Os Workers utilizados neste site não coletam dados relacionados à privacidade.",
     history: "Atualizações",
     changelog: [
+      '2026/12/21\r\n[Adição] Adicionado "Aplicar ajuste automático de letras" ao processamento em lote.\r\nO banner do topo foi alterado para uma divulgação amistosa do UTAskey.',
       "2026/12/06\r\n[Correção] Corrigido um problema de inconsistência na exibição do piano roll e de outras telas nas funções de conversão automática de letras compatíveis com CVVC.",
       "2026/12/05\r\n[Correção] Corrigido um problema em que todas as funções de conversão automática de letras sobrescreviam o envelope do UST quando ativadas.\r\n[Correção] Revisão geral das funções de conversão automática de letras relacionadas ao CVVC.",
       "2026/11/29\r\n[Correção] Corrigido um problema em que o flag w não funcionava como esperado.",
@@ -236,6 +237,7 @@ export const translationPt = {
           "Fãs de UTAU, Vocaloid, vozes, ajuste de voz e ilustração, venham todos!",
           "O UTAskey não tem relação com as Kimigatame tools.",
         ],
+        eventTag: "UTAskey",
         links: [
           {
             label: "UTAskey",

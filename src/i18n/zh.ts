@@ -77,6 +77,7 @@ export const translationZh = {
     privacyWorker: "本网站使用的 Worker 不会收集任何涉及隐私的数据。",
     history: "更新日志",
     changelog: [
+      "2026/12/21\r\n【新增】批量处理新增「应用歌词自动调整」。\r\n顶部横幅已更换为 UTAskey 的友情推广。",
       "2026/12/06\r\n【修复】修复了支持 CVVC 的歌词自动转换功能中，钢琴卷帘显示等存在不一致的问题。",
       "2026/12/05\r\n【修复】修复了歌词自动转换功能在启用时会覆盖 UST 包络的问题。\r\n【修复】全面改进了 CVVC 相关的歌词自动转换功能。",
       "2026/11/29\r\n【修复】修复了 w 标志未按预期工作的问题。",
@@ -227,6 +228,7 @@ export const translationZh = {
           "喜欢UTAU、喜欢虚拟歌手、喜欢声音、喜欢调教、喜欢插画的朋友们，欢迎大家加入！",
           "UTAskey与きみがため tools没有关系。",
         ],
+        eventTag: "UTAskey",
         links: [
           {
             label: "UTAskey",

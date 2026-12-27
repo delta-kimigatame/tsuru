@@ -81,6 +81,7 @@ export const translationEn = {
       "The workers used on this site do not collect any privacy-related data.",
     history: "Release Note",
     changelog: [
+      '2026/12/21\r\n[Added] Added "Apply Lyric Auto-Adjustment" to batch processing.\r\nChanged the top banner to a friendly promotion for UTAskey.',
       "2026/12/06\r\n[Fix] Fixed an issue where the piano roll display and related views were inconsistent across the CVVC-compatible automatic lyric conversion features.",
       "2026/12/05\r\n[Fix] Fixed an issue where all automatic lyric conversion features overwrote the UST envelope when enabled.\r\n[Fix] Overhauled the CVVC-related automatic lyric conversion features.",
       "2026/11/29\r\n[Fix] Fixed an issue where the w flag did not behave as expected.",
@@ -232,6 +233,7 @@ export const translationEn = {
           "Fans of UTAU, Vocaloid, voices, voice tuning, and illustration are all welcome!",
           "UTAskey is not affiliated with Kimigatame tools.",
         ],
+        eventTag: "UTAskey",
         links: [
           {
             label: "UTAskey",
