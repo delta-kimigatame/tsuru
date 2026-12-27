@@ -178,7 +178,6 @@ export class Fave extends ResampBase {
     const outputF0 = this.CalcTargetPitch(
       request.targetTone,
       flags["t"] ?? 0,
-      flags["w"] ?? 0,
       request.pitches,
       f0Steps,
       targetFrames,
@@ -196,6 +195,7 @@ export class Fave extends ResampBase {
       velocityRate,
       effectiveStretchRate,
       request.modulation,
+      flags["w"] ?? 0,
     );
     const formantFilteredData =
       flags["N"] !== undefined
@@ -487,7 +487,6 @@ export class Fave extends ResampBase {
    * 出力f0列の間隔は、tempoに依存し5tickにつき1点となる。
    * @param targetTone 音高名
    * @param tFlag cent単位の音高の補正値
-   * @param wFlag グロウルの強さ
    * @param pitches ピッチ列。-2048 ～ 2047のピッチの値列をBase64エンコードしてランレングス圧縮したもの
    * @param f0Steps 出力f0列の間隔(フレーム数)
    * @param targetFrames resampler処理後の出力フレーム数
@@ -495,7 +494,6 @@ export class Fave extends ResampBase {
   CalcTargetPitch(
     targetTone: string,
     tFlag: number,
-    wFlag: number,
     pitches: string,
     f0Steps: number,
     targetFrames: number,
@@ -506,20 +504,41 @@ export class Fave extends ResampBase {
     const outputF0: Float64Array = new Float64Array(
       Math.ceil(targetFrames / f0Steps),
     );
-    const f0StepMs = (f0Steps / renderingConfig.frameRate) * 1000;
     for (let i = 0; i < outputF0.length; i++) {
       outputF0[i] = getFrqFromNotenum(
         toneToNoteNum(targetTone) +
           tFlag / 100 +
           (i < decodedPitch.length ? decodedPitch[i] / 100 : 0),
       );
-      if (wFlag > 0) {
-        /** wFlag=100で±2tone(±200cent)振れる */
-        outputF0[i] *=
-          2 ** ((2 * (Math.sin((i * 3 * f0StepMs) / 2) * wFlag)) / 100 / 12);
-      }
     }
     return outputF0;
+  }
+
+  /**
+   * wフラグ(グロウル)による出力f0への乗数を返す。
+   * sin波はピッチ点の間隔(bpm依存)とは無関係に、bpm120の5tick相当(約5.208ms)の固定格子上で標本化し、
+   * 格子点の間はcent線形補間する。これによりbpmが変わっても波形の形状と周期は変わらない。
+   * wFlag=100で±2tone(±200cent)振れる。
+   * @param frame 出力側のフレーム位置
+   * @param wFlag グロウルの強さ。0以下で無効
+   * @returns 出力f0へ掛ける乗数
+   */
+  CalcGrowlRatio(frame: number, wFlag: number): number {
+    if (!(wFlag > 0)) {
+      return 1;
+    }
+    const position = Math.max(
+      0,
+      (frame / renderingConfig.frameRate) *
+        (1000 / renderingConfig.growlReferenceIntervalMs),
+    );
+    const index0 = Math.floor(position);
+    const fraction = position - index0;
+    const phase = renderingConfig.growlPhasePerPoint;
+    const sine =
+      Math.sin(index0 * phase) * (1 - fraction) +
+      Math.sin((index0 + 1) * phase) * fraction;
+    return 2 ** ((2 * sine * wFlag) / 100 / 12);
   }
 
   /**
@@ -590,6 +609,7 @@ export class Fave extends ResampBase {
    * @param velocityRate 固定範囲の伸縮率。2^(100-velocity)/100で計算される。
    * @param stretchRate 伸縮範囲の伸縮率
    * @param modulation モジュレーション
+   * @param wFlag グロウルの強さ。0で無効
    * @returns OLA伸縮後のwavデータ
    */
   UtauOverlapAddStretch(
@@ -604,6 +624,7 @@ export class Fave extends ResampBase {
     velocityRate: number,
     stretchRate: number,
     modulation: number,
+    wFlag: number = 0,
   ) {
     /** 入力フレーム数 */
     const inputFrames = data.length;
@@ -677,6 +698,7 @@ export class Fave extends ResampBase {
         modulation,
         csi,
         continuity,
+        wFlag,
       );
     }
     if (fixedOnlyMode) {
@@ -751,6 +773,7 @@ export class Fave extends ResampBase {
         modulation,
         csi,
         continuity,
+        wFlag,
       );
     }
     return newData;
@@ -775,6 +798,7 @@ export class Fave extends ResampBase {
    * @param modulation モジュレーション
    * @param csi CubicSplineInterpolator
    * @param continuity 読み出し位置の連続性を区間をまたいで管理する状態。読み出し位置が不連続に飛ぶ箇所は、旧位置とのクロスフェードで滑らかにつなぐ。
+   * @param wFlag グロウルの強さ。0で無効
    * @returns 次の区間へ引き継ぐ入力波形上の参照位置
    */
   UtauOverlapAddStretchCore(
@@ -795,6 +819,7 @@ export class Fave extends ResampBase {
     modulation: number,
     csi: CubicSplineInterpolator,
     continuity: OlaContinuityState = createOlaContinuityState(),
+    wFlag: number = 0,
   ): number {
     /** この区間での読み出し位置 */
     let sourcePosition = nextSpanStartIndex;
@@ -832,11 +857,9 @@ export class Fave extends ResampBase {
       /** F0値から求められるフレーム数 */
       const f0Frames = renderingConfig.frameRate / inputF0Value;
       /** このフレームの出力f0。点の間は対数線形補間し、読み出し速度が階段状に跳ばないようにする。要求長に満たない場合は最後の値を採用 */
-      const interpolatedOutputF0 = this.InterpolateOutputF0(
-        outputF0,
-        f0Steps,
-        nowFrame,
-      );
+      const interpolatedOutputF0 =
+        this.InterpolateOutputF0(outputF0, f0Steps, nowFrame) *
+        this.CalcGrowlRatio(nowFrame, wFlag);
       /** このフレームのターゲットF0。入力f0の平均からの比を、modulationの割合だけ出力f0へ掛ける */
       const outputF0Value =
         modulation === 0 || !(Number.isFinite(frqAverage) && frqAverage > 0)

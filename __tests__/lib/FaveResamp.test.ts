@@ -424,7 +424,6 @@ describe("FaveResamp", () => {
       const f0 = fave.CalcTargetPitch(
         "A4",
         0,
-        0,
         zeroPitch,
         f0Steps,
         targetFrames,
@@ -436,7 +435,6 @@ describe("FaveResamp", () => {
       const f0 = fave.CalcTargetPitch(
         "A4",
         0,
-        0,
         zeroPitch,
         f0Steps,
         targetFrames,
@@ -447,14 +445,7 @@ describe("FaveResamp", () => {
 
     it("ピッチ列の値はcent単位で先頭から反映され、列の外は音高名のまま", () => {
       const pitches = encodePitch([0, 100, -100]);
-      const f0 = fave.CalcTargetPitch(
-        "A4",
-        0,
-        0,
-        pitches,
-        f0Steps,
-        targetFrames,
-      );
+      const f0 = fave.CalcTargetPitch("A4", 0, pitches, f0Steps, targetFrames);
       expect(f0[0]).toBeCloseTo(440, 9);
       expect(f0[1]).toBeCloseTo(440 * 2 ** (1 / 12), 9);
       expect(f0[2]).toBeCloseTo(440 * 2 ** (-1 / 12), 9);
@@ -465,7 +456,6 @@ describe("FaveResamp", () => {
       const f0 = fave.CalcTargetPitch(
         "A4",
         100,
-        0,
         zeroPitch,
         f0Steps,
         targetFrames,
@@ -474,46 +464,53 @@ describe("FaveResamp", () => {
       expect(f0[f0.length - 1]).toBeCloseTo(440 * 2 ** (1 / 12), 9);
     });
 
-    it("wフラグが0ならビブラートは掛からず、正ならf0が揺れる", () => {
-      const plain = fave.CalcTargetPitch(
+    it("ピッチ点にはグロウルは含まれない", () => {
+      const f0 = fave.CalcTargetPitch(
         "A4",
-        0,
         0,
         zeroPitch,
         f0Steps,
         targetFrames,
       );
-      const growl = fave.CalcTargetPitch(
-        "A4",
-        0,
-        50,
-        zeroPitch,
-        f0Steps,
-        targetFrames,
-      );
-      expect(new Set(plain).size).toBe(1);
-      expect(new Set(growl).size).toBeGreaterThan(1);
-      // w=50で揺れの幅は±100cent以内
-      const maxCents = Math.max(
-        ...growl.map((v) => Math.abs(1200 * Math.log2(v / 440))),
-      );
-      expect(maxCents).toBeLessThanOrEqual(100 + 1e-9);
-      expect(maxCents).toBeGreaterThan(0);
+      expect(new Set(f0).size).toBe(1);
+    });
+  });
+
+  describe("CalcGrowlRatio", () => {
+    const centsOf = (ratio: number) => 1200 * Math.log2(ratio);
+
+    it("wフラグが0なら常に1倍、正なら揺れる", () => {
+      const frames = Array.from({ length: 4410 }, (_, i) => i * 5);
+      expect(frames.every((f) => fave.CalcGrowlRatio(f, 0) === 1)).toBe(true);
+      const ratios = frames.map((f) => fave.CalcGrowlRatio(f, 50));
+      expect(new Set(ratios).size).toBeGreaterThan(1);
     });
 
-    it("wフラグ100の振れ幅は±200cent以内である", () => {
-      const growl = fave.CalcTargetPitch(
-        "A4",
-        0,
-        100,
-        zeroPitch,
-        f0Steps,
-        targetFrames,
+    it("w=50の振れ幅は±100cent以内、w=100は±200cent以内である", () => {
+      const frames = Array.from({ length: 8820 }, (_, i) => i * 5);
+      const max50 = Math.max(
+        ...frames.map((f) => Math.abs(centsOf(fave.CalcGrowlRatio(f, 50)))),
       );
-      const maxCents = Math.max(
-        ...growl.map((v) => Math.abs(1200 * Math.log2(v / 440))),
+      const max100 = Math.max(
+        ...frames.map((f) => Math.abs(centsOf(fave.CalcGrowlRatio(f, 100)))),
       );
-      expect(maxCents).toBeLessThanOrEqual(200 + 1e-9);
+      expect(max50).toBeLessThanOrEqual(100 + 1e-9);
+      expect(max50).toBeGreaterThan(0);
+      expect(max100).toBeLessThanOrEqual(200 + 1e-9);
+    });
+
+    it("波形はbpm(ピッチ点間隔)を引数に持たず、フレーム位置だけで決まる", () => {
+      // bpm120の5tick(229.6875フレーム)格子の点では、従来式 sin(i * 3 * 5.2083 / 2) と一致する
+      const framesPerTick5 = fave.CalcF0Step(120);
+      const phasePerPoint = (3 / 2) * ((60 / 120 / 480) * 5 * 1000);
+      for (let i = 0; i < 20; i++) {
+        const expected =
+          2 ** ((2 * Math.sin(i * phasePerPoint) * 80) / 100 / 12);
+        expect(fave.CalcGrowlRatio(i * framesPerTick5, 80)).toBeCloseTo(
+          expected,
+          9,
+        );
+      }
     });
   });
 

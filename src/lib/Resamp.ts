@@ -218,14 +218,13 @@ export class Resamp extends ResampBase {
       request.tempo,
     );
     if (flags["w"] > 0) {
-      const tempo: number = parseFloat(request.tempo.replace("!", ""));
-      const utauPeriod = (60 / tempo / 480) * 5 * 1000;
       applyPitchF0.forEach((f0, i) => {
-        /** w=100で±2tone(±200cent)振れる */
+        /** w=100で±2tone(±200cent)振れる。sin波の周期はbpmに依存させずbpm120相当で固定する */
         applyPitchF0[i] =
           f0 *
           2 **
-            ((2 * (Math.sin((i * 3 * utauPeriod) / 2) * flags["w"])) /
+            ((2 *
+              (Math.sin(i * renderingConfig.growlPhasePerPoint) * flags["w"])) /
               100 /
               12);
       });
